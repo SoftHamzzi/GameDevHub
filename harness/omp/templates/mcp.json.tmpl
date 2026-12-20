@@ -1,0 +1,16 @@
+{
+	"mcpServers": {
+{{ENGINE_MCP_BLOCK}}
+		"agent-audio": {
+			"type": "stdio",
+			"command": "{{AGENT_AUDIO_PYTHON}}",
+			"args": ["-I", "-m", "agent_audio.mcp_server"],
+			"cwd": "{{AGENT_AUDIO_DIR}}",
+			"env": {
+				"AGENT_AUDIO_HOME": "{{AGENT_AUDIO_HOME}}"
+			},
+			"timeout": 600000,
+			"enabled": {{AGENT_AUDIO_ENABLED}}
+		}
+	}
+}

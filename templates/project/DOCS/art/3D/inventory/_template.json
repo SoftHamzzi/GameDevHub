@@ -1,0 +1,59 @@
+{
+  "schema": "GameDevHub.inventory/1",
+  "asset": "<Asset>",
+  "note": "복사해서 쓰는 템플릿: DOCS/art/3D/inventory/<Asset>.inventory.json. 필드 뜻은 GameDevHub core/art/detail-inventory.md §3, 13 카테고리는 DOCS/art/3D/README.md §3. 채운 뒤 python <tools>/check_inventory.py --lint <복사본> --tokens <style_tokens.py> 로 서식 검사(이 템플릿 자체는 자리표시자라 lint에 실패한다). priority/confidence 값은 검사기가 한국어 낱말 그대로 비교한다. 쓰지 않는 spec 종류는 지운다.",
+  "reference": {
+    "images": ["<승인된 레퍼런스 시트 경로>"],
+    "closeups": [],
+    "meshy": "<Meshy 결과 폴더 경로>",
+    "params": "<asset>_params.py 경로"
+  },
+  "source": {"blend": "<작업 .blend 경로, 프로젝트 루트 기준>", "fbx_dir": "<내보낸 파일 폴더 (.fbx/.glb/.gltf)>"},
+  "frame": "cm, +X 앞, Z 위, 정면에서 보아 오른쪽이 +Y, 원점은 몸체 바닥 가운데",
+  "tolerance": {"pos_cm": 0.5, "dim_cm": 1.0},
+  "parts": ["SM_<Asset>_<Part>"],
+  "budget": {"tris_max": 0, "draw_calls_max": 0},
+  "allowed_slots": ["MI_Body", "MI_Trim", "MI_Glass", "MI_Dark", "MI_Accent", "MI_Accent2", "MI_Display", "MI_Metal", "MI_Metal2", "MI_Cord", "MI_Decal"],
+  "materials": {"MI_Body": "<MATERIAL_CANDIDATES 의 후보 이름>"},
+  "metallic_mid_ok": [],
+  "regions": ["<영역 1>", "<영역 2>"],
+  "region_notes": {"<영역 1>": "이 영역이 가리키는 부분"},
+  "sweep": {
+    "<영역 1>": {
+      "1": "없음", "2": "없음", "3": ["<ID>-<REGION>-<ELEMENT>"], "4": "없음", "5": "없음", "6": "없음", "7": "없음",
+      "8": "없음", "9": "없음", "10": "없음", "11": "없음", "12": "없음", "13": "없음"
+    },
+    "<영역 2>": {
+      "1": "없음", "2": "없음", "3": "없음", "4": "없음", "5": "없음", "6": "없음", "7": "없음",
+      "8": "없음", "9": "없음", "10": "없음", "11": "없음", "12": "없음", "13": "없음"
+    }
+  },
+  "items": [
+    {
+      "id": "<ID>-<REGION>-<ELEMENT>", "region": "<영역 1>", "category": [3],
+      "description": "", "shape": "", "count_layout": "", "position_size": "측정 / 추정 / 기획 중 무엇인지 적는다",
+      "depth_order": "", "material": "MI_Body", "implementation": "지오메트리 | 텍스처 | 셰이더",
+      "priority": "필수 | 권장 | 생략가능", "source": "레퍼런스 파일, 영역 또는 픽셀 범위",
+      "confidence": "확인됨 | 추정 | 확인불가",
+      "check": {
+        "kind": "auto",
+        "how": "한 줄 설명",
+        "specs": [
+          {"type": "part", "part": "SM_<Asset>_<Part>", "dims_cm": [0, 0, 0], "origin_cm": [0, 0, 0], "slots": ["MI_Body"], "tris_max": 0, "collision_min": 0},
+          {"type": "boxes", "part": "SM_<Asset>_<Part>", "frame": "body", "half_cm": [1, 1, 1], "grid": {"start": [0, 0, 0], "pitch": [0, 0, 0], "count": [1, 1, 1]}, "expect_count": 1, "material": "MI_Body", "min_faces": 1},
+          {"type": "box_empty", "part": "SM_<Asset>_<Part>", "frame": "body", "box_cm": [[0, 0, 0], [1, 1, 1]]},
+          {"type": "depth", "part": "SM_<Asset>_<Part>", "frame": "body", "front_box_cm": [[0, 0, 0], [1, 1, 1]], "front_material": "MI_Dark", "back_box_cm": [[0, 0, 0], [1, 1, 1]], "back_material": "MI_Glass", "min_delta_cm": 0.3},
+          {"type": "islands", "part": "SM_<Asset>_<Part>", "expect_count": 1, "axis": 2, "pitch_cm": 0, "pitch_tol_cm": 0.3}
+        ]
+      }
+    },
+    {
+      "id": "<ID>-<REGION>-<ELEMENT2>", "region": "<영역 1>", "category": [11],
+      "description": "", "shape": "", "count_layout": "", "position_size": "",
+      "depth_order": "", "material": "MI_Glass", "implementation": "셰이더",
+      "priority": "권장", "source": "",
+      "confidence": "추정",
+      "check": {"kind": "visual", "how": "정면 판단 그림(크기와 기준은 DOCS/art/00_art-direction.md §4.4)과 레퍼런스 확대 대조, 예/아니오", "why_visual": "수치로 못 재는 이유"}
+    }
+  ]
+}

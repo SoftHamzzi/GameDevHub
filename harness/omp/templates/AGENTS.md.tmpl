@@ -1,0 +1,12 @@
+# {{GAME_TITLE}}: Lead instructions (omp main session)
+
+Read by the Lead and advisors only. Task subagents do NOT receive any `AGENTS.md`: put
+subagent-critical rules in `.omp/RULES.md`, `.omp/rules/*` or the agent file, never only here.
+Task subagents do not receive the root `CLAUDE.md` either (this file shadows it at the same
+depth, hence the import below, and the subagent filter drops this file). A root `AGENTS.md`
+written for another tool (Codex) is never imported: `CLAUDE.md` and {{ENGINE_CODE_RULE}} are the
+one source for build, structure and style notes.
+
+@../CLAUDE.md
+
+{{KIT_LEAD_RULES}}

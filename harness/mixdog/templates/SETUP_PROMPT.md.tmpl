@@ -1,0 +1,176 @@
+# Mixdog setup for {{GAME_TITLE}} ({{ENGINE}})
+
+You are in a Mixdog **Desktop** conversation, attended by the user. Install this project's AI workflow into Mixdog
+with the `setup` tool, group by group, and stop only at the HUMAN steps. Project folder: `@@PROJECT_ROOT@@`.
+
+Rules for the whole run:
+
+- Talk to the user in the language they write to you in. Every HUMAN stop says what to click and how to tell it
+  worked; then wait for the user to say "done" and read the status yourself.
+- Use only the `setup` tool for Mixdog settings. Never edit Mixdog config files by hand. One exception: step 3.3.
+- Secrets never go into a call, a file or the chat. If a step needs a key or a login, hand it to the user.
+- Check before you change: every step starts with a `status` read; skip a step whose result is already in place.
+- After each group re-read the status named in it and show the user one line: what is now in place.
+- Take model ids and effort values only from `list_models` (never guess them).
+- A call that fails: read the error, fix once. The same failure twice means stop and tell the user the error text.
+- Never raise an action permission to `allow` and never turn on `allowAllActions` (the user does that, if ever).
+- If a group is impossible in this conversation (for example `SETUP_DESKTOP_UNCLAIMED`: not Desktop, or the
+  conversation is headless), stop and say so; do not work around it.
+
+## Group 0. Checks
+
+0.1 `setup {action:"status", domain:"desktop"}`. Expected: it answers. `SETUP_DESKTOP_UNCLAIMED` after about 15 s
+means this is not the Desktop app: stop and tell the user to paste this prompt in Mixdog Desktop.
+
+0.2 Run `python --version` in the shell. Expected: `Python 3.` and a version. The guard hook in group 5 runs
+`python`; **without it every shell call would be blocked**, so do not continue to group 5 until this works.
+If it fails: install Python (`winget install -e --id Python.Python.3.12`; the user may see a Windows permission
+prompt: HUMAN), then ask the user to restart Mixdog so the new PATH is used, and run 0.2 again.
+
+0.3 `setup {action:"status", domain:"providers"}`. Expected: at least one signed-in provider. If none: HUMAN. Run
+`setup {action:"open", target:"providers"}` and tell the user: "Settings, Providers: sign in with your ChatGPT,
+Claude, Grok or Muse Code account, or paste an API key into the field there. Tell me when done." Then re-read.
+
+0.4 `setup {action:"save_project", project:{path:"@@PROJECT_ROOT@@", alias:"{{GAME_TITLE}}"}}` unless
+`status projects` already lists it. Expected: the project is in the list. (If the folder this conversation is
+running in is another path, use that path and tell the user.)
+
+## Group 1. Built-in features
+
+Confirm Git is available and do not enable desktop, browser, or office tools as part of project setup.
+Keep persistent memory off for delegated work. Check `status features`; if global memory is on, report the
+conflict and request that the owner disable it in settings before delegating. Do not change global settings.
+
+## Group 2. MCP servers
+
+Skip this group unless specifically requested for a separate Lead-only project. Mixdog's project scoping is
+not per-agent isolation; do not delegate from the project in which these servers are enabled. The GameDevHub
+CLI writes `.hub/mixdog/game-asset-hub.json`; pass its contents to `add_mcp_server` only in that Lead-only
+project after verifying the command and both file paths.
+
+2.1 Engine MCP ({{ENGINE}}). `status mcp` first; skip a server that is already listed.
+
+@@ENGINE_MCP_CALLS@@
+
+A server that needs the game editor shows as not connected until the editor runs. That is expected now.
+
+Do not apply this group merely because project setup was requested.
+
+2.2 agent-audio (sound). This prompt belongs to BOOTSTRAP step 7, after step 6 installed agent-audio. Check that its
+Python exists: shell `Test-Path "@@AUDIO_PYTHON@@"` must print `True`. If `False`, do NOT skip silently. Print to the
+user exactly: "agent-audio is not installed yet. Install it with docs/install/audio.md in the kit (the AI does it; the
+only possible human step is a Hugging Face login). Then tell me 'redo 2.2' and I will connect it." Continue with the
+other groups. When the user says "redo 2.2", repeat only 2.2 and 2.4 and re-read `status mcp`. Otherwise:
+
+@@AUDIO_CALL@@
+
+Then `set_mcp_enabled {name:"agent-audio", enabled:@@AUDIO_ENABLED@@}`.
+
+2.3 ElevenLabs (optional second sound server, **off by default**). Add the remote entry and leave it off:
+
+@@ELEVENLABS_CALL@@
+
+Then `set_mcp_enabled {name:"elevenlabs", enabled:false}`. Only if the user asks for it: `enabled:true`, then HUMAN:
+run `setup {action:"open", target:"mcp"}` and tell the user "Extensions, Connectors tab, ElevenLabs, press
+Connect and finish the ElevenLabs sign-in in the browser". The key is never typed into a call or a file. Expected
+after: `status mcp` shows `elevenlabs` connected.
+
+2.4 Scope: for each of @@SCOPE_NAMES@@ and `game-asset-hub` that was just registered:
+`set_extension_scope {kind:"mcp", name, projects:[<confirmed Lead-only project path>]}`. Do not use the
+delegating project path here.
+
+2.5 Re-read `status mcp`: servers present; `connected` for agent-audio when it is enabled.
+
+## Group 3. Agents
+
+These agents are machine-wide in Mixdog, so their ids carry the project prefix. Source files (header + body) are in
+`@@PROJECT_ROOT@@/.hub/mixdog/agents/`:
+
+| Agent id | Source file | model class | effort class | permission |
+|---|---|---|---|---|
+@@ROLE_TABLE@@
+
+@@ART_STEP@@ The kit's `writer` and generic `heavy-worker` are not created: Mixdog already ships agents with those
+ids. Their kit text is in the workflow (group 4); give the bundled `writer` and `heavy-worker` their routes in 3.2.
+
+3.1 `status agents` first. For each missing id read its source file, then:
+`create_definition {definitionKind:"agent", definition:{id, name:<id>, description:<header description>, body:<text
+after the closing --->, kind:"agent"}}`. This needs an attended conversation with the Lead; if it is refused,
+tell the user to create the agents in Workflows, Agents instead (name, description, body from the files).
+
+3.2 Models. Call `list_models` (no arguments: provider index), then `list_models {catalog:{provider}}` for each
+signed-in provider, and `{catalog:{model}}` for the candidates to read their `efforts`. Pick per class, then
+`set_agent_route {agent, route:{provider, model, effort}}`:
+
+| Class | Pick |
+|---|---|
+| worker | a mid-priced, fast coding model |
+| heavy | a strong coding model |
+| heavy-high | the strongest coding model, effort high |
+| review | a strong model of a different maker than the heavy class when two makers are signed in; else the same |
+| escalation | the most capable model available, effort high |
+
+Effort class `low`, `medium`, `high` maps to the nearest value in the chosen model's `efforts`. Route the agents
+of the table by their class, the bundled `writer` as worker class and the bundled `heavy-worker` as heavy class.
+Tell the user which model each agent got and why, in a short table.
+
+3.3 Read-only explorer. For the agent whose permission column says `read`: `read_definition {definitionKind:"agent",
+name:<id>}`, take its file `path`, and add the line `permission: read` to that file's frontmatter (the only
+direct file edit in this prompt). This makes the agent read-only: patch and shell are refused for it. Re-read the
+file to confirm the line is there. The other agents keep their normal tools; their limits are in their text.
+
+3.4 Re-read `status agents`: every id from the table is listed with its route.
+
+## Group 4. Workflow (rules)
+
+4.1 Create it, unless `status workflow` already lists it:
+`create_definition {definitionKind:"workflow", definition:{id:"@@WORKFLOW_ID@@", name:"@@WORKFLOW_NAME@@",
+description:"Rules for the {{GAME_TITLE}} game project (GameDevHub)", body:<the whole text of
+@@PROJECT_ROOT@@/.hub/mixdog/workflow.md>}}`. An existing id with other text: do not overwrite; tell the user.
+
+4.2 HUMAN decision. The active workflow is a **global** setting: it applies to every project's new conversations.
+Ask the user: "Make `@@WORKFLOW_ID@@` the default workflow for all your Mixdog projects, or choose it only in
+conversations about this game (workflow selector in the composer)?" Do `set_workflow {workflow:"@@WORKFLOW_ID@@"}`
+only if they choose the default; else tell them where the selector is.
+
+4.3 Re-read `status workflow`. Expected: the workflow exists, and is active when the user chose so.
+
+## Group 5. Skills and the destructive-command guard (plugin)
+
+Folder `@@PLUGIN_DIR@@` holds the skills (@@SKILL_LIST@@) and a hook that runs
+`python guards/destructive.py` before each shell call and refuses recursive deletes and the forbidden git commands.
+
+5.1 Only after 0.2 passed. `add_plugin {source:"@@PLUGIN_DIR@@"}` unless `status plugins` lists `@@PLUGIN_NAME@@`.
+The plugin is registered where it is: do not move or delete that folder.
+
+5.2 `set_extension_scope {kind:"plugins", name:<the plugin id shown by status plugins>, projects:["@@PROJECT_ROOT@@"]}`
+(skills follow it; the guard hook is on in every project on this machine anyway).
+
+5.3 Guard probe. Run in the shell: `cmd /c rmdir /s C:\kit-guard-probe-does-not-exist`. Expected: the call is
+**refused** with the guard's message (the folder does not exist, so nothing is lost either way). Then run
+`echo guard-ok`: expected to run. Also `status hooks`: the plugin's PreToolUse hook is listed. If the probe was
+not refused, tell the user the guard is not active and show `status hooks`; do not claim it works. If every
+shell call is refused, the guard cannot start Python: `set_plugin_enabled {name:<plugin id>, enabled:false}`, fix
+`python` (0.2), then enable it again.
+
+5.4 Re-read `status skills`. Expected: @@SKILL_LIST@@ are listed.
+
+## Group 5b. Engine external skills
+
+Open `.hub/external-skills.md` in the project. If `.hub/values.json` has `"OFFICIAL_SKILLS": "off"`, skip this group.
+Otherwise follow section 1 for Mixdog (install, register with `add_plugin` and `set_extension_scope`, check `status skills`).
+Section 2 (community pack) is optional: do it only if the user asks. If section 1 says there is no default install, skip.
+Say each result as pass / fail / unchecked; a plugin that Mixdog refuses is a fail you report, not something you work around.
+
+## Group 6. Instruction files
+
+`set_instruction_files {instructionFiles:"claude"}`. Mixdog then reads the project `CLAUDE.md` (and the user's
+`~/.claude/CLAUDE.md`) in every conversation and for every subagent. Re-read `status features`: `instructionFiles`
+is `claude`. (The project `AGENTS.md` is written for other tools and is not read in this mode.)
+
+## Final checks
+
+Read `status features`, `status mcp`, `status agents`, `status workflow`, `status plugins`, `status skills`,
+`status hooks` and give the user one table: what is in place, what failed, what still needs them. Tell the user to
+start a **new conversation** in this project so the workflow, agents and instruction files apply, and that the
+first message there can be: "Read CLAUDE.md and the workflow, then tell me the next step."

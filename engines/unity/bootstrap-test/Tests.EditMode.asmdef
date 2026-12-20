@@ -1,0 +1,10 @@
+{
+  "name": "{{GAME_NAMESPACE}}.Tests.EditMode",
+  "rootNamespace": "{{GAME_NAMESPACE}}.Tests",
+  "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.coverage
+.pytest_cache/
+.DS_Store
+Thumbs.db
+/dist/
+/.hub/
+/.assethub/
+*.local.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key

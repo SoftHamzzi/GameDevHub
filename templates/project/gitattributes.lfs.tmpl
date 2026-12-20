@@ -1,0 +1,16 @@
+# Source art (Blender, Meshy, renders, references) is stored with Git LFS.
+# Run `git lfs install` once per machine before the first commit that adds these files.
+{{SOURCE_ART_DIR}}/**/*.blend filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.fbx filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.glb filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.ply filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.png filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.gif filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.npz filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.npy filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.ttf filter=lfs diff=lfs merge=lfs -text
+{{SOURCE_ART_DIR}}/**/*.otf filter=lfs diff=lfs merge=lfs -text
+
+# Engine ({{ENGINE}}) patterns from engines/<engine>/adapter.md
+{{ENGINE_LFS_BLOCK}}

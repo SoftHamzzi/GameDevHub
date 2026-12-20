@@ -1,0 +1,22 @@
+# ~/.omp/agent/models.yml (Windows: %USERPROFILE%\.omp\agent\models.yml)
+# Install ONLY if you need the optional block below. Our setup runs without this file.
+#
+# The judge needs NO models.yml entry. `typesafe/jev-1.14.0` and `typesafe/jev-latest` are built into
+# omp's catalog (typesafe.kdl, bundle="always"); the key comes from `omp login typesafe` or the
+# TYPESAFE_API_KEY environment variable. Label the key {{JUDGE_KEY_LABEL}} in the TypeSafe console.
+# See harness/omp/judge-jev.md.
+#
+# Optional alternative route, NOT used by us: if the judge credit was bought on OpenRouter instead of
+# TypeSafe, the model is also built in there (key from OPENROUTER_API_KEY). The block below only pins
+# the upstream so a request cannot go to another provider, and opts out of data collection.
+#
+# providers:
+#   openrouter:
+#     modelOverrides:
+#       typesafe/jev-1.14:
+#         compat:
+#           extraBody:
+#             provider: { only: [typesafe], allow_fallbacks: false, data_collection: deny }
+#
+# Never write `apiKey: <the literal key>` here. If a key must be listed, use the env var name
+# (`apiKey: TYPESAFE_API_KEY`) or a command (`apiKey: "!op read op://..."`).

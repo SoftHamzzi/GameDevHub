@@ -14,7 +14,31 @@ flowchart LR
     Hub --> Map[ProjectMap dashboard]
 ```
 
-## Quick start
+## Visual Overview
+
+**ProjectMap** reads your repository to show source dependencies, design and plan progress, and which roles can use which tools.
+
+| Source architecture | Agent roles and permissions |
+| --- | --- |
+| ![ProjectMap dashboard with project metrics and an interactive source dependency graph](docs/screenshots/project-map-overview.png) | ![ProjectMap organization chart and the selected agent's permissions](docs/screenshots/project-map-agents.png) |
+
+**GameAssetHub** is included in the default setup. Inspect assets and hand saved reviews to your AI agent from the local studio.
+
+| 3D studio | Audio waveform |
+| --- | --- |
+| ![Lantern in a shaded quad-style wireframe with asset folders and model details](docs/screenshots/assethub-studio.png) | ![Audio playback with a waveform, seek bar, and loop controls](docs/screenshots/assethub-audio.png) |
+| **Image sketch and crop** | **One-click AI delivery and MCP** |
+| ![Annotated character concept in the image sketch studio](docs/screenshots/assethub-sketch.png) | ![Queued reviews, a live AI target, and MCP client setup](docs/screenshots/assethub-ai-delivery.png) |
+
+## Quick Start
+
+### Option 1 (Recommended): Ask your AI agent
+
+```text
+Clone https://github.com/SoftHamzzi/GameDevHub.git, read its BOOTSTRAP.md, and set up this game project with GameDevHub (workflow, GameAssetHub MCP, and ProjectMap). Ask me only for choices you cannot auto-detect.
+```
+
+### Option 2: Run it from the terminal
 
 Install **Python 3.11+** and **Git**. Create the game in your engine first and run the following from the GameDevHub checkout:
 

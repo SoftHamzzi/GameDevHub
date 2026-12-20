@@ -14,7 +14,31 @@ flowchart LR
     Hub --> Map[ProjectMap 대시보드]
 ```
 
+## 화면 미리보기
+
+**ProjectMap**은 저장소를 읽어 소스 의존 관계, 기획·계획 진행률, 역할별 도구 권한을 보여 줍니다.
+
+| 소스 구조 | 에이전트 역할과 권한 |
+| --- | --- |
+| ![프로젝트 지표와 탐색할 수 있는 소스 의존 관계 지도](docs/screenshots/project-map-overview.png) | ![에이전트 조직도와 선택한 역할의 권한 상세](docs/screenshots/project-map-agents.png) |
+
+**GameAssetHub**는 기본 설치에 포함됩니다. 로컬 스튜디오에서 애셋을 살펴보고 저장한 수정 의견을 AI 에이전트에 전달할 수 있습니다.
+
+| 3D 스튜디오 | 오디오 파형 |
+| --- | --- |
+| ![솔리드와 사각 모서리를 표시한 랜턴, 애셋 폴더와 모델 정보](docs/screenshots/assethub-studio.png) | ![파형과 탐색 막대, 반복 재생을 갖춘 오디오 데크](docs/screenshots/assethub-audio.png) |
+| **이미지 스케치와 영역 따기** | **한 번에 AI 전달 및 MCP 연결** |
+| ![검수 의견을 표시한 캐릭터 콘셉트와 스케치 도구](docs/screenshots/assethub-sketch.png) | ![대기 중인 수정 요청, 연결된 AI 대상, MCP 클라이언트 설정](docs/screenshots/assethub-ai-delivery.png) |
+
 ## 빠른 시작
+
+### 방법 1 (추천): AI 에이전트에게 그대로 붙여넣기
+
+```text
+https://github.com/SoftHamzzi/GameDevHub.git 저장소를 클론하고 BOOTSTRAP.md를 읽어서 현재 게임 프로젝트에 GameDevHub(워크플로, GameAssetHub MCP, ProjectMap 포함)를 설치해 줘. 자동 감지할 수 없는 항목만 나에게 물어봐 줘.
+```
+
+### 방법 2: 터미널에서 직접 실행하기
 
 **Python 3.11 이상**과 **Git**이 필요합니다. 엔진에서 게임 프로젝트를 만든 뒤 GameDevHub를 내려받은 폴더에서 실행합니다.
 

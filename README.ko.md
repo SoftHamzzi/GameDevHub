@@ -1,6 +1,6 @@
 # GameDevHub
 
-[![MIT 라이선스](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![AGPL-3.0 라이선스](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
 [English](README.md) · **한국어**
 
@@ -83,4 +83,4 @@ omp와 Claude Code에는 프로젝트 MCP 설정을 등록합니다. Codex와 Mi
 
 ## 라이선스
 
-[MIT](LICENSE) · © 2026 SoftHamzzi
+[GNU AGPL v3.0](LICENSE) · © 2026 SoftHamzzi

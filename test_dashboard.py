@@ -132,7 +132,7 @@ class ConfigTests(ProjectCase):
         self.assertEqual((project.root, project.name), (self.folder, 'Demo'))
 
     def test_mistakes_in_the_file_are_named(self):
-        for values, word in (({'desing': 'DOCS'}, 'desing'), ({'plans': '../other'}, 'plans'), ({'plans': 'C:/other'}, 'plans'),
+        for values, word in (({'desing': 'DOCS'}, 'desing'), ({'plans': '../other'}, 'plans'), ({'plans': (self.folder.parent / 'other').as_posix()}, 'plans'),
                              ({'code': 'Source'}, 'code'), ({'engine': 'cry'}, 'engine'), ({'engine_dir': 'nowhere'}, 'engine_dir'),
                              ({'tools': [{'name': 'x', 'url': 'https://example.com'}]}, 'tools'),
                              ({'asset_hub': {'url': 'http://192.168.0.2:8765'}}, 'asset_hub'), ({'asset_hub': {'exe': 'x'}}, 'asset_hub')):

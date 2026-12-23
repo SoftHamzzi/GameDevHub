@@ -1,0 +1,105 @@
+.hubs-pane {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	height: 100%;
+	overflow-y: auto;
+	padding: 12px;
+	font: 13px var(--sans);
+	color: var(--t1);
+}
+
+.hubs-hub {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.hubs-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 6px 4px;
+}
+
+.hubs-glyph {
+	flex: none;
+}
+
+.hubs-title {
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.hubs-note {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--t3);
+}
+
+.hubs-note.warn,
+.hubs-answered {
+	color: var(--warn);
+}
+
+.hubs-open,
+.hubs-review {
+	border: 0;
+	border-radius: var(--r-ctl);
+	font: inherit;
+	cursor: pointer;
+}
+
+.hubs-open {
+	flex: none;
+	height: 26px;
+	padding: 0 10px;
+	background: var(--fill-2);
+	color: var(--t1);
+}
+
+.hubs-open:hover {
+	background: var(--fill-3);
+}
+
+.hubs-open:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.hubs-review {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+	padding: 5px 6px;
+	background: transparent;
+	color: var(--t1);
+	text-align: left;
+}
+
+.hubs-review:hover {
+	background: var(--fill-2);
+}
+
+.hubs-review-name,
+.hubs-answered {
+	flex: none;
+	max-width: 50%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.hubs-summary {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--t3);
+}

@@ -1,0 +1,16 @@
+# The asset button shows the number of waiting reviews; the game button has none.
+size 1280 800
+tabs vertical
+ready
+run "python tests/fake_hub.py 18765:3 18774"
+plugins run plugin.hubs.address_asset
+expect-node "input:focus"
+type "http://127.0.0.1:18765/"
+key Enter
+plugins run plugin.hubs.address_game
+expect-node "input:focus"
+type "http://127.0.0.1:18774/"
+key Enter
+expect-node ".hubs-btn[data-hub=asset][data-count='3']"
+expect-node ".hubs-btn[data-hub=game]:not(.down)"
+shot buttons

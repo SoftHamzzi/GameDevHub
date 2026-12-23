@@ -1,0 +1,179 @@
+/* Phones and tablets. This file loads only where a finger is the main pointer, so a window on a PC never changes.
+   A tablet shows two panels. A phone (the same test as `phone` in app.js) shows one, with the views in reach of the thumb. */
+:root {-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;font-size:15px;overscroll-behavior:none;--rail:64px;--right:clamp(330px,42vw,460px)}
+body {height:calc(100dvh - var(--keyboard,0px));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);overscroll-behavior:none}
+button,select,summary,.toggle,.settings-row,.icon-link,.chrome-sub :is(button,select) {min-height:44px;touch-action:manipulation}
+input:not([type=checkbox]),select,textarea,.search input {font-size:16px}
+input[type=checkbox] {width:22px;height:22px}
+.project-add input,.search input {min-height:42px}
+.icon-button,.icon-link {width:44px;height:44px}
+summary {padding-block:11px}
+:is(.eyebrow,.caption,.chip,.card-note,.loaded-count,#tally,.views .count,.rail-dock h2,.row>time,.row>.side,.row>.key,.data th,.docs .key,.group-toggle small,
+  .inspector-section>h3,.meta-grid dt,.pick-head .mono,.rank .side,.files .mono,.taste-pick small,.taste-fix legend,.flow small,.matrix .unknown,.axis,.stage-foot,.phone-setup,.shortcuts) {font-size:13px}
+.card-head h2,.card-head h3,.lane-head,.group-toggle,.rules .group th,.taste-day {font-size:15px}
+.taste-text>q,.taste-words,.doc-markdown {font-size:15px}
+.doc-table table,pre {font-size:14px}
+.chrome-main {height:52px}
+.chrome-sub {flex-wrap:wrap;padding-block:4px}
+.chrome-sub kbd,.shortcuts {display:none}
+.search {border-radius:22px}
+.segmented>button {min-height:42px;padding-inline:12px}
+.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*) {display:inline-flex;align-items:center;min-height:44px}
+.row {min-height:46px}
+.rail-dock button {min-height:44px;padding-inline:8px}
+.flow b {overflow:hidden;text-overflow:ellipsis}
+.pick,.rank {min-height:48px}
+.legend>* {min-height:44px;padding-inline:9px}
+.files {gap:0}
+.data td {height:56px}
+.data .group th {top:34px}
+.data th {height:34px}
+.group-toggle {min-height:44px}
+.zoom button {width:44px;height:44px}
+.resizer {touch-action:none}
+.panel-divider {overflow:visible}
+.resizer {inset:0 -9px;z-index:3}
+.inspector audio {height:48px}
+.inspector-head {min-height:52px}
+.toast {font-size:15px}
+/* Rows answer the finger at once; nothing waits for a pointer to hover. */
+:is(button,.data tr[data-action]):active {background-color:var(--accent-soft)}
+
+/* Tablet held upright: the views keep their icons. */
+@media(min-width:641px) and (max-width:999px) and (min-height:501px) {
+  .views {padding:7px 8px}
+  .views>button {position:relative;justify-content:center;min-height:48px;padding:0}
+  .views .label,.views .count:not([data-tone]),.rail-dock {display:none}
+  .views .count[data-tone] {position:absolute;top:0;right:0;min-width:0;padding:0 4px;border-radius:8px;background:var(--panel);line-height:1.3}
+  .views .hub-icon {width:21px;height:21px}
+  .views h2 {height:1px;margin:6px 4px;overflow:hidden;background:var(--border);color:transparent}
+  .narrow-only {display:grid}
+  #connection>span {display:none}
+  .chrome-sub .search {flex-basis:100%}
+}
+@media(min-width:1000px) and (min-height:501px) {
+  :root {--rail:216px;--right:clamp(340px,34vw,520px)}
+  .views>button {min-height:46px}
+}
+
+@media(min-width:641px) and (min-height:501px) {
+  #settings-menu {width:340px}
+}
+
+/* Phone */
+@media(max-width:640px),(max-height:500px) {
+  .touch-only {display:revert}
+  .brand,#inspector-toggle,#detail-wide,#detail-close,.rail-dock,.panel-divider,.views .label,.views .count:not([data-tone]),[data-more] {display:none}
+  .chrome-main,.chrome-sub {gap:4px;padding-inline:8px}
+  .chrome-main {height:auto;min-height:52px;flex-wrap:wrap}
+  .breadcrumb {order:-1;padding:0 4px 0 6px;border:0;background:none;color:var(--text);font-size:19px;font-weight:700}
+  /* The name gives way before the bar takes a second line. */
+  .project-button {flex:100 1 60px;max-width:42vw;color:var(--muted);font-weight:500}
+  .chrome-actions {gap:0;padding:0;border:0}
+  #connection>span {display:none}
+  [data-offline] #connection {order:9;flex:1 0 100%;justify-content:center;padding:7px;border-top:1px solid var(--border);white-space:normal;color:var(--danger);font-size:14px}
+  [data-offline] #connection>span {display:inline}
+  .chrome-sub .search {flex:1 1 0}
+  .chrome-sub>.icon-button {display:inline-grid;border-radius:50%}
+  .chrome-sub>.icon-button[data-on] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+  .filters {display:none}
+  [data-filters]>.filters {order:8;display:flex;flex-wrap:wrap;gap:6px;flex:1 0 100%;padding-block:4px}
+  .filters>select {flex:1 1 140px;max-width:none}
+  .chrome-sub .chrome-spacer {display:none}
+  #tally {padding:0 6px}
+
+  .workspace,.workspace:is([data-right=closed],[data-tool],[data-wide]) {grid-template:minmax(0,1fr) auto / minmax(0,1fr)}
+  .center,.tool-host {grid-area:1/1}
+  .library {grid-area:2/1;flex-direction:row;border:0;border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+  .views {flex:4;overflow:visible;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;padding:0}
+  .views h2 {display:none}
+  .views>button,#more-button {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;padding:4px 2px;border:0;border-radius:0;background:none;color:var(--muted);font-size:13px}
+  .views>button[aria-selected=true],#more-button[data-on] {background:none;box-shadow:inset 0 3px var(--accent);color:var(--accent-text)}
+  #more-button {flex:1;min-width:0}
+  .views>button[data-more] {display:none}
+  .library .hub-icon {width:22px;height:22px}
+  .views .count[data-tone] {position:absolute;top:4px;left:calc(50% + 7px);min-width:18px;margin:0;padding:0 5px;border-radius:9px;background:var(--danger);color:var(--panel);font-size:12px;line-height:18px;text-align:center}
+  [data-typing] .library {display:none}
+
+  /* The whole page of a view scrolls as one, so the lists inside it do not. */
+  .center {overflow:hidden auto;overscroll-behavior:contain}
+  .center>* {flex:none}
+  .center :is(.scroll,.lane-items) {overflow:visible}
+  .center>.stage {flex:1}
+  .center:has(>.stage) {overflow:hidden}
+  .board {display:grid;grid-auto-flow:row;grid-auto-columns:auto;overflow:visible}
+  .lane {display:block}
+  .overview {padding:10px}
+  .big-link {min-height:56px}
+
+  /* The detail covers the list, which keeps its place underneath. */
+  .workspace[data-right=open]>.center {visibility:hidden}
+  body:has(>.workspace[data-right=open]:not([data-tool])) .chrome {display:none}
+  .inspector {grid-area:1/1;z-index:4;position:relative}
+  .inspector-pane {padding:0 15px 24px;overscroll-behavior:contain}
+  .inspector .taste-list {margin-inline:-15px}
+  .identity .eyebrow {display:block}
+  .inspector-head h2 {font-size:16px}
+  .taste-row {padding-inline:15px}
+
+  .matrix,.matrix tbody {display:block;width:100%}
+  .matrix thead,.matrix td {display:none}
+  .matrix tr {display:grid;grid-template-columns:minmax(0,1fr);padding:9px 14px;border-bottom:1px solid var(--border)}
+  .matrix tbody th.role,.matrix td:last-child {position:static;display:block;min-width:0;height:auto;padding:0;border:0;background:none;white-space:normal}
+  .matrix td:last-child {color:var(--muted);font-size:13px}
+  .matrix .role .link {min-height:30px;font-size:15px}
+  .matrix .role .caption {max-width:none;white-space:normal}
+
+  .popup {inset:auto 0 0;width:auto;max-width:none;height:auto;max-height:min(84dvh,100dvh - var(--keyboard,0px) - 20px);margin:0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));
+    border-width:1px 0 0;border-radius:18px 18px 0 0;overflow:auto;overscroll-behavior:contain;transform:translateY(calc(-1*var(--keyboard,0px)))}
+  .popup::backdrop {background:#0008}
+  .sheet-row {display:flex;align-items:center;gap:12px;min-height:50px;border-color:transparent;background:none;font-size:16px;text-align:left}
+  .sheet-row .hub-icon {width:21px;height:21px}
+  .sheet h2 {margin-top:8px;font-size:13px;color:var(--muted)}
+  .phone-link {grid-template-columns:minmax(0,1fr);justify-items:center}
+  .toast {bottom:calc(74px + env(safe-area-inset-bottom));width:max-content;max-width:92vw}
+  .stage-foot {gap:2px 12px}
+}
+@media(max-width:640px) {
+  /* A table of three columns or more reads as one card for each row. */
+  .doc-table.stacks {overflow:visible}
+  .doc-table.stacks :is(table,tbody,tr,td) {display:block;min-width:0;border:0}
+  .doc-table.stacks thead {display:none}
+  .doc-table.stacks tr {margin:0 0 9px;padding:7px 11px;border:1px solid var(--border);border-radius:9px;background:var(--panel-elevated)}
+  .doc-table.stacks td {position:relative;padding:3px 0 3px 84px}
+  .doc-table.stacks td:empty {display:none}
+  .doc-table.stacks td[data-label]::before {content:attr(data-label);position:absolute;left:0;width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;line-height:23px}
+  .doc-table table {min-width:0}
+  .rules :is(table,thead,tbody,tr,td,th) {min-width:0}
+}
+@container center (max-width:800px) {
+  .docs .links {display:none}
+}
+@container center (max-width:620px) {
+  .docs,.docs tbody,.docs .group,.docs .group th {display:block}
+  .docs thead,.docs .marks {display:none}
+  .docs .group th {position:sticky;top:0;height:auto}
+  .docs tr:not(.group) {display:grid;grid-template-columns:44px minmax(0,1fr) 92px;align-items:center;gap:0 10px;padding:9px 14px;border-bottom:1px solid var(--border)}
+  .docs td {height:auto;padding:0!important;border:0;width:auto!important}
+  .docs td .link {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
+}
+/* Phone held sideways: height is scarce, so the views move to the side and the two bars share a line. */
+@media(max-height:500px) {
+  .chrome {display:flex}
+  .chrome-main {flex:0 1 auto;flex-wrap:nowrap}
+  .chrome-sub {flex:1;min-width:0}
+  .project-button {max-width:22vw}
+  [data-offline] .chrome {flex-wrap:wrap}
+  .workspace,.workspace:is([data-right=closed],[data-tool],[data-wide]) {grid-template:minmax(0,1fr) / 76px minmax(0,1fr)}
+  .center,.tool-host,.inspector {grid-area:1/2}
+  .library {grid-area:1/1;flex-direction:column;overflow:auto;border-top:0;border-right:1px solid var(--border)}
+  .views {flex:none;grid-auto-flow:row}
+  .views>button,#more-button {flex:none;min-height:52px}
+  .views>button[aria-selected=true],#more-button[data-on] {box-shadow:inset 3px 0 var(--accent)}
+  .popup {inset:0 0 0 auto;align-content:start;width:min(480px,100vw);max-height:none;border-width:0 0 0 1px;border-radius:0}
+  .toast {bottom:12px}
+}
+
+/* Christmas: lights stay still and fewer flakes fall, so scrolling stays smooth. */
+.snow>i:nth-child(n+11) {display:none}
+:root[data-theme=christmas] .chrome::before,:root[data-theme=christmas] .chrome::after {animation:none}

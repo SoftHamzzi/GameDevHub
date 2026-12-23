@@ -1,0 +1,30 @@
+group = "Hubs"
+
+[asset]
+name = "Asset hub"
+
+[game]
+name = "Game hub"
+
+[command]
+panel = "Show or hide the hubs pane"
+open = "Open {name} in the browser"
+address = "Set {name} address…"
+
+[tip]
+open = "Open {name} in the browser ({keys})"
+reviews = "{name}: {count, plural, one {# review} other {# reviews}} waiting ({keys})"
+down = "{name} is not running ({url})"
+panel = "Hubs pane ({keys})"
+
+[panel]
+checking = "Checking…"
+running = "Running"
+down = "Not running"
+reviews = "{count, plural, one {# review} other {# reviews}} waiting"
+open = "Open in browser"
+answered = "answered, not sent"
+
+[address]
+placeholder = "{name} address (empty: {url})"
+invalid = "Not an http address: {url}"

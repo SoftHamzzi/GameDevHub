@@ -1,0 +1,15 @@
+{
+  "name": "My Game",
+  "engine": "unreal",
+  "engine_dir": "MyGame",
+  "docs": "DOCS",
+  "design": "DOCS/design",
+  "plans": "DOCS/plan",
+  "status": "DOCS/STATUS.md",
+  "roadmap": "DOCS/ROADMAP.md",
+  "agents": ".claude/agents",
+  "lead": "CLAUDE.md",
+  "code": ["MyGame/Source"],
+  "asset_hub": {"server": "C:/Tools/GameAssetHub/server.py"},
+  "tools": [{"name": "Wiki", "url": "http://127.0.0.1:3000/"}]
+}

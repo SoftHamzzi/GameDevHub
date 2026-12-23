@@ -1,0 +1,28 @@
+schema = 1
+id = "hubs"
+name = "Hubs"
+version = "1.0.0"
+description = "GameAssetHub and GameDevHub from Tern: sidebar buttons and a pane; the pages open in your browser"
+icon = "kanban"
+host = "host.luau"
+window = "window.luau"
+default_locale = "en"
+
+[l10n.ko]
+name = "허브"
+description = "Tern에서 GameAssetHub와 GameDevHub: 사이드바 버튼과 패널. 페이지는 브라우저에서 열립니다"
+
+[[blocks]]
+id = "panel"
+title = "Hubs"
+icon = "kanban"
+palette = false
+ui = "panel"
+
+[ui.panel]
+entry = "panel.luau"
+styles = ["panel.css"]
+
+[ui.sidebar]
+entry = "sidebar.luau"
+styles = ["sidebar.css"]

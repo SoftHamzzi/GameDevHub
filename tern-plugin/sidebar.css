@@ -1,0 +1,60 @@
+.hubs-bar {
+	display: flex;
+	gap: 4px;
+	width: 100%;
+}
+
+/* Widths follow the content, and the count keeps its slot, so a changing count moves nothing. Quiet until hovered. */
+.hubs-btn {
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 26px;
+	padding: 0 3px;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	border: 0;
+	border-radius: var(--r-ctl);
+	background: transparent;
+	color: var(--t3);
+	font: 12px var(--sans);
+	cursor: pointer;
+}
+
+.hubs-btn:hover {
+	background: var(--fill-2);
+	color: var(--t1);
+}
+
+.hubs-btn.down {
+	opacity: 0.4;
+}
+
+.hubs-btn.hubs-panel {
+	flex: none;
+	width: 24px;
+}
+
+.hubs-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* The slot keeps its width while empty. */
+.hubs-count {
+	flex: none;
+	width: 20px;
+	line-height: 15px;
+	text-align: center;
+	border-radius: var(--r-chip);
+	font-size: 10px;
+	visibility: hidden;
+}
+
+.hubs-count.on {
+	visibility: visible;
+	background: var(--fill-3);
+	color: var(--t1);
+}

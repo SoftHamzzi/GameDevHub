@@ -1,0 +1,13 @@
+# A hub that does not answer dims its button and pressing it opens nothing.
+size 1280 800
+tabs vertical
+ready
+plugins run plugin.hubs.address_asset
+expect-node "input:focus"
+type "http://127.0.0.1:18799/"
+key Enter
+expect-node ".hubs-btn.down[data-hub=asset][title*='18799']"
+shot down
+click ".hubs-btn[data-hub=asset]"
+wait 4000
+expect-node "body:not(:has(.tn-pane.web))"

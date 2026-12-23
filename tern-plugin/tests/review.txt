@@ -1,0 +1,25 @@
+# The pane follows what the window polls, and a waiting review opens the asset hub at that review.
+size 1280 800
+tabs vertical
+ready
+run "python tests/fake_hub.py 18765:3 18774"
+plugins run plugin.hubs.address_asset
+expect-node "input:focus"
+type "http://127.0.0.1:18765/"
+key Enter
+expect-node ".hubs-btn[data-hub=asset][data-count='3']"
+plugins run plugin.hubs.panel
+expect-node ".tn-pane.on .hubs-pane .hubs-review"
+
+# A hub that stops answering shows in the pane already open.
+plugins run plugin.hubs.address_game
+expect-node "input:focus"
+type "http://127.0.0.1:18799/"
+key Enter
+expect-node ".tn-pane .hubs-note.warn"
+shot panel-down
+
+click ".tn-pane .hubs-review"
+expect-node ".kit-web-page"
+wait 1500
+shot review

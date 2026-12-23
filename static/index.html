@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14151c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <title>GameDevHub</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/touch.css" media="(pointer: coarse)">
+  <script src="/gestures.js" defer></script>
+  <script src="/qr.js" defer></script>
+  <link rel="modulepreload" href="/i18n.js">
+  <script src="/app.js" type="module" blocking="render"></script>
+</head>
+<body>
+  <header class="chrome">
+    <div class="chrome-main">
+      <span class="chrome-pill brand"><img src="/favicon.svg" alt="" width="18" height="18"><span id="app-name"></span></span>
+      <button type="button" id="project-button" class="project-button" popovertarget="project-menu" data-msg-title="change_project"><span id="project-name" class="clip"></span></button>
+      <div id="project-menu" class="popup project-menu" popover data-msg-aria-label="change_project"></div>
+      <h1 id="view-title" class="breadcrumb"></h1>
+      <div class="chrome-spacer"></div>
+      <span id="connection" class="loaded-count" role="status"><i class="status-dot"></i><span></span></span>
+      <div class="chrome-actions" role="group" data-msg-aria-label="page_tools">
+        <button type="button" id="refresh" class="icon-button" data-icon="refresh" data-msg-title="read_now" data-msg-aria-label="read_now"></button>
+        <button type="button" id="settings" class="icon-button" data-icon="settings" popovertarget="settings-menu" data-msg-title="settings" data-msg-aria-label="settings"></button>
+        <button type="button" id="inspector-toggle" class="icon-button" data-icon="panel" data-msg-title="details_panel" data-msg-aria-label="details_panel" aria-controls="inspector" aria-expanded="true"></button>
+      </div>
+      <div id="settings-menu" class="popup" popover data-msg-aria-label="settings">
+        <label class="settings-row" for="language"><span data-msg="language"></span> <select id="language"></select></label>
+        <label class="settings-row" for="theme"><span data-msg="theme"></span> <select id="theme"><option value="" data-msg="theme_system"></option><option value="dark" data-msg="theme_dark"></option><option value="light" data-msg="theme_light"></option><option value="christmas" data-msg="theme_christmas"></option></select></label>
+        <label class="settings-row snow-setting" for="snow"><span data-msg="snow_falling"></span> <input id="snow" type="checkbox" role="switch"></label>
+        <label class="settings-row" for="auto"><span data-msg="auto_read"></span> <input id="auto" type="checkbox"></label>
+        <p class="caption" data-msg="auto_read_every"></p>
+        <div id="app-settings" class="app-settings"></div>
+        <dl class="shortcuts"><dt><kbd>/</kbd></dt><dd data-msg="search"></dd><dt><kbd>Esc</kbd></dt><dd data-msg="close_details"></dd></dl>
+      </div>
+    </div>
+    <div id="toolbar" class="chrome-sub" role="toolbar" data-msg-aria-label="search_and_filters"></div>
+  </header>
+  <div class="workspace" id="workspace">
+    <div class="library">
+      <div id="tabs" class="views" role="tablist" data-msg-aria-label="views" aria-orientation="vertical"></div>
+      <button type="button" id="more-button" class="touch-only" popovertarget="more" data-icon="more"><span class="label" data-msg="more"></span></button>
+      <nav id="sources" class="rail-dock" data-msg-aria-label="source_documents"></nav>
+    </div>
+    <main id="panel" class="center" role="tabpanel" aria-labelledby="tab-overview" tabindex="-1">
+      <div class="loading"><p class="screen-reader" data-msg="reading_files"></p><i></i><i></i><i></i><i></i><i class="wide"></i><i class="tall"></i></div>
+    </main>
+    <div id="tool" class="tool-host" role="tabpanel" hidden></div>
+    <div class="panel-divider"><div id="resizer" class="resizer" role="separator" data-msg-aria-label="details_panel_width" aria-controls="inspector" aria-orientation="vertical" tabindex="0"></div></div>
+    <aside id="inspector" class="inspector" aria-labelledby="detail-title">
+      <header class="inspector-head">
+        <button type="button" id="detail-back" class="icon-button quiet" data-icon="back" data-msg-title="previous_details" data-msg-aria-label="previous_details" disabled></button>
+        <div class="identity"><span id="detail-kind" class="eyebrow"></span><h2 id="detail-title"></h2></div>
+        <button type="button" id="detail-wide" class="icon-button quiet" data-icon="expand" data-msg-title="wide_view" data-msg-aria-label="wide_view" aria-pressed="false"></button>
+        <button type="button" id="detail-close" class="icon-button quiet" data-icon="close" data-msg-title="close_details" data-msg-aria-label="close_details"></button>
+      </header>
+      <div id="detail-body" class="inspector-pane" tabindex="-1"></div>
+    </aside>
+  </div>
+  <div id="more" class="popup sheet" popover data-msg-aria-label="more"></div>
+  <div id="phone-setup" class="popup phone-setup" popover aria-labelledby="phone-title"></div>
+  <div id="picture" class="picture" popover data-msg-aria-label="picture_view">
+    <div class="picture-stage"><img alt=""></div>
+    <button type="button" class="icon-button" data-icon="close" popovertarget="picture" popovertargetaction="hide" data-msg-aria-label="close"></button>
+  </div>
+  <div id="notice" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

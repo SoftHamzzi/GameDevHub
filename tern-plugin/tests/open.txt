@@ -1,0 +1,41 @@
+# A hub button hands the page to Tern's link opening; the pane exists once, hides and comes back.
+# (A headless window has "Open web links in: Tern", so the link shows as a browser pane here; with
+# "Browser" the same press opens the default browser.)
+size 1280 800
+tabs vertical
+ready
+run "python tests/fake_hub.py 18765:3 18774"
+plugins run plugin.hubs.address_asset
+expect-node "input:focus"
+type "http://127.0.0.1:18765/"
+key Enter
+expect-node ".hubs-btn[data-hub=asset][data-count='3']"
+
+# The pane: the waiting reviews, one pane however often it is asked for.
+click ".hubs-btn.hubs-panel"
+expect-node ".tn-pane.on .hubs-pane .hubs-review"
+shot panel
+# Back in the terminal.
+click 400 500
+expect-node ".tn-pane:not(.on) .hubs-pane"
+click ".hubs-btn.hubs-panel"
+expect-node ".tn-pane.on .hubs-pane"
+# Not a double-click, whose second press is ignored.
+wait 700
+click ".hubs-btn.hubs-panel"
+# Parked: its card sits at the window edge.
+expect-node ".pk-card"
+expect-node ".tn-pane.on:not(:has(.hubs-pane))"
+# Not a double-click, whose second press is ignored.
+wait 700
+click ".hubs-btn.hubs-panel"
+expect-node "body:not(:has(.pk-card)):not(:has(.tn-pane ~ .tn-pane ~ .tn-pane))"
+expect-node ".tn-pane.on .hubs-pane"
+
+# The sidebar button opens the page itself.
+click 400 500
+dblclick ".hubs-btn[data-hub=asset]"
+expect-node ".kit-web-page"
+wait 1500
+expect-node "body:not(:has(.tn-pane.web ~ .tn-pane.web))"
+shot page

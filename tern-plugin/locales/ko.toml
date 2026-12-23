@@ -1,0 +1,30 @@
+group = "허브"
+
+[asset]
+name = "에셋 허브"
+
+[game]
+name = "게임 허브"
+
+[command]
+panel = "허브 패널 열기/숨기기"
+open = "{name} 브라우저에서 열기"
+address = "{name} 주소 설정…"
+
+[tip]
+open = "{name} 브라우저에서 열기 ({keys})"
+reviews = "{name}: 기다리는 리뷰 {count}건 ({keys})"
+down = "{name}가 실행 중이 아닙니다 ({url})"
+panel = "허브 패널 ({keys})"
+
+[panel]
+checking = "확인 중…"
+running = "실행 중"
+down = "실행 중 아님"
+reviews = "기다리는 리뷰 {count}건"
+open = "브라우저에서 열기"
+answered = "답함, 전달 전"
+
+[address]
+placeholder = "{name} 주소 (비우면 {url})"
+invalid = "http 주소가 아닙니다: {url}"

@@ -600,6 +600,7 @@ def run_taste(project, *arguments):
     try:
         done = subprocess.run([sys.executable, '-B', str(project.taste), *arguments], cwd=project.root, stdin=subprocess.DEVNULL,
                               capture_output=True, encoding='utf-8', errors='replace', timeout=30,
+                              env={**os.environ, 'PYTHONIOENCODING': 'utf-8'},  # A pipe otherwise gets the code page of this Windows.
                               creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
     except subprocess.TimeoutExpired as error:
         raise ToolError(msg('taste_tool_slow')) from error

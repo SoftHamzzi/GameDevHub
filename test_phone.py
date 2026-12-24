@@ -207,6 +207,49 @@ class PhonePageTests(PhoneCase):
                 running.door.read_at = None
                 self.assertEqual((look(**AFAR), look()), (403, 200), serve)
 
+    def test_a_slow_or_silent_tailscale_does_not_interrupt_an_open_phone(self):
+        door, asked, go_on = phone.Door(4174), threading.Event(), threading.Event()
+        address, answers = f'https://{NAME}', [{f'https://{NAME}': 443}]
+        def ask(port):
+            if len(answers) > 1:
+                asked.set()
+                go_on.wait(10)
+            if answers[-1] is None:
+                raise phone.PhoneError('no answer')
+            return answers[-1]
+        def age(seconds):
+            door.read_at -= seconds
+            door.confirmed_at -= seconds
+        def settled():
+            for _ in range(200):
+                if not door.asking:
+                    return
+                time.sleep(.01)
+            self.fail('the question never ended')
+        with patch.object(phone, 'addresses', ask):
+            self.assertTrue(door.private(address))
+            answers.append(None)
+            age(door.FRESH)
+            started = time.monotonic()
+            self.assertTrue(door.private(address))
+            self.assertTrue(asked.wait(5))
+            self.assertTrue(door.private(address))
+            self.assertLess(time.monotonic() - started, 5, 'nobody waits for the question')
+            go_on.set()
+            settled()
+            self.assertTrue(door.private(address), 'one missing answer does not shut the phone out')
+            answers.append({})
+            age(door.FRESH)
+            door.private(address)
+            settled()
+            self.assertFalse(door.private(address), 'a clear no does')
+            answers.append({address: 443})
+            age(2)
+            self.assertTrue(door.private(address))
+            answers.append(None)
+            age(door.TRUST)
+            self.assertFalse(door.private(address), 'silence does not count forever')
+
     def test_turning_off_keeps_the_phone_out_even_when_tailscale_does_not_answer(self):
         self.settings.write(phone_access=True, phone_port=443)
         with serving(MapServer(0, self.settings)) as running:

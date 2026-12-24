@@ -120,23 +120,49 @@ def from_own_device(headers):
 
 
 class Door:
-    """Whether an address is one of this app's private ones right now. Tailscale is asked again every few seconds."""
+    """Whether an address is one of this app's private ones.
+
+    Asking starts a program, which can take seconds on a busy PC. So nobody waits once the answer was yes: it counts on while
+    it is asked again beside the requests. A clear no ends it at once, and silence from Tailscale does after TRUST seconds.
+    """
+    FRESH, TRUST = 10, 300
 
     def __init__(self, port):
         self.port = port
         self.lock = threading.Lock()
-        self.found, self.read_at = {}, None
+        self.found, self.read_at, self.confirmed_at = {}, None, 0
+        self.asking = False
 
     def private(self, address):
-        # Everyone waiting here needs this one answer, and requests from this PC never come here.
         with self.lock:
-            if self.read_at is None or time.monotonic() - self.read_at > (10 if address in self.found else 2):
+            now = time.monotonic()
+            if self.read_at is not None and address in self.found and now - self.confirmed_at < self.TRUST:
+                if now - self.read_at >= self.FRESH and not self.asking:
+                    self.asking = True
+                    threading.Thread(target=self.ask_again, daemon=True).start()
+                return True
+            # Everyone waiting here needs this one answer, and requests from this PC never come here.
+            if self.read_at is None or address in self.found or now - self.read_at >= 2:
                 try:
                     self.found = addresses(self.port)
                 except PhoneError:
                     self.found = {}
-                self.read_at = time.monotonic()
+                self.read_at = self.confirmed_at = time.monotonic()
             return address in self.found
+
+    def ask_again(self):
+        asked, found = self.read_at, None
+        try:
+            found = addresses(self.port)
+        except PhoneError:
+            pass
+        finally:
+            with self.lock:
+                self.asking = False
+                if self.read_at == asked:
+                    self.read_at = time.monotonic()
+                    if found is not None:
+                        self.found, self.confirmed_at = found, self.read_at
 
 
 def look(port, added=None):

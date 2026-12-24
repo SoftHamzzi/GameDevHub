@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-12-24
+
+- A phone no longer loses its connection for a moment, or waits, when the PC is so busy that Tailscale answers slowly. The page keeps working while the address is checked again beside it.
+
 ## [1.0.0] - 2026-12-24
 
 GameDevHub is now the dashboard alone. The installer (`setup.py`, `BOOTSTRAP.md`, skills, guards and templates) moved to [GameDevKit](https://github.com/SoftHamzzi/GameDevKit).

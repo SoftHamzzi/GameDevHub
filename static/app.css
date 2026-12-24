@@ -127,6 +127,10 @@ kbd {font-size:10px;color:var(--muted)}
 .filters {display:contents}
 .big-link {display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--accent-soft);font-weight:650;text-decoration:none}
 .big-link .hub-icon:last-child {margin-left:auto}
+.hub-card {display:grid;gap:4px}
+.hub-notices {display:flex;align-items:center;gap:8px;min-height:27px;padding-inline:4px;text-decoration:none}
+.hub-notices .hub-icon:last-child {margin-left:auto}
+:is(.hub-notices,.icon-link)[data-tone]>.hub-icon:first-child {color:var(--tone)}
 .shortcuts {display:grid;grid-template-columns:auto 1fr;gap:3px 10px;padding-top:8px;border-top:1px solid var(--border);font-size:11px}
 .shortcuts kbd {padding:0 5px;border:1px solid var(--border);border-radius:4px}
 

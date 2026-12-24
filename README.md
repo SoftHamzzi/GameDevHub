@@ -154,6 +154,8 @@ With `server`, the page has a button that starts the hub and shows it in place. 
 
 The page shows only the hub of the open project. GameAssetHub 1.2 and older do not say which project they show, so update them or write their address in `url`.
 
+The asset hub can notify a phone, tablet or computer of new review requests. The settings here, the toolbar above the hub and the hub's card on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
+
 `server` names a program that runs on your computer when you press the button. Open only projects you trust.
 
 Other tools that run on this computer can have a tab too, as long as they allow being shown in a frame:

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.0] - 2026-12-24
+
+- The settings, the asset hub's page and its card on a phone show whether [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) notifies your devices of new review requests, and on how many. Press it to open the switch in the asset hub. Needs GameAssetHub 1.4 or later.
+
 ## [1.0.2] - 2026-12-24
 
 - Opening the dashboard through a second private address no longer makes the first one wait.

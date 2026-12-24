@@ -293,8 +293,8 @@ class PhonePageTests(PhoneCase):
                 # Both addresses lead to the hub, and the shorter one is not the one it approved.
                 self.tailscale.write(serve=proxied((443, hub), (8443, hub), (8444, f'http://127.0.0.1:{running.server_port}')))
                 self.assertEqual(self.request(running, 'GET', route, **{**AFAR, 'Host': f'{NAME}:8444'}),
-                                 (200, {'this_pc': False, 'running': True, 'address': address}))
-        self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None})
+                                 (200, {'this_pc': False, 'running': True, 'address': address, 'notifications': None}))
+        self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None, 'notifications': None})
 
     def test_a_phone_gets_the_private_address_of_another_tool(self):
         table = 'http://127.0.0.1:5000/table'
@@ -692,6 +692,41 @@ class TouchTests(PhoneCase):
         there()
         cover(0, 'pageshow')
         there()
+
+    def test_the_asset_hubs_notifications_are_shown_with_the_way_to_their_switch(self):
+        config = self.put('hub_config.json', {})
+        address = f'https://{NAME}:8443'
+        devices = {'devices': [{'paused': False}, {'paused': False}]}
+        with self.hub(config, phone={'state': 'on', 'address': address, 'approved': address}, notifications=devices) as hub:
+            for name, words, there in (('phone', '리뷰 알림: 기기 2대에서 켜짐', address), ('pc', '리뷰 알림: 기기 2대에서 켜짐', hub), ('off', '리뷰 알림: 꺼짐', hub)):
+                if name == 'off':
+                    devices['devices'].clear()
+                place = there + '/assethub/#notifications'
+                if name == 'phone':
+                    page = self.open()
+                    card = page.locator('#panel .hub-card .hub-notices')
+                    self.assertEqual((card.inner_text().strip(), card.get_attribute('href')), (words, place))
+                    self.fits(page, 'overview')
+                else:  # The page as the PC itself opens it.
+                    page = self.browser.new_context(locale='ko-KR', viewport={'width': 1280, 'height': 800}).new_page()
+                    self.addCleanup(page.context.close)
+                    page.on('pageerror', lambda error: self.problems.append(str(error)))
+                    page.set_default_timeout(15000)
+                    page.goto(f'http://127.0.0.1:{self.server.server_port}/')
+                    page.locator('#panel .overview').wait_for()
+                page.locator('#settings').click()
+                row = page.locator('#app-settings .hub-notices')
+                row.wait_for()
+                self.assertEqual((row.inner_text().strip(), row.get_attribute('href')), (words, place))
+                self.fits(page, 'settings') if name == 'phone' else self.assertEqual(page.evaluate(SIDEWAYS), [])
+                self.assertEqual(page.locator('iframe').count(), 0)
+                page.keyboard.press('Escape')
+                page.evaluate("location.hash = '#asset-hub'")
+                link = page.locator('.tool-pane .hub-notices' if name == 'phone' else '#toolbar .icon-link[href$="#notifications"]')
+                link.wait_for()
+                self.assertEqual(link.get_attribute('href'), place)
+                self.assertNotIn('false', page.locator('#tool').inner_text())
+                self.assertEqual(self.problems, [])
 
     def test_a_pc_window_keeps_its_layout(self):
         page = self.open(viewport={'width': 1280, 'height': 800}, is_mobile=False, has_touch=False, device_scale_factor=1)

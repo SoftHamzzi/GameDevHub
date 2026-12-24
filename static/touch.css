@@ -2,7 +2,7 @@
    A tablet shows two panels. A phone (the same test as `phone` in app.js) shows one, with the views in reach of the thumb. */
 :root {-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;font-size:15px;overscroll-behavior:none;--rail:64px;--right:clamp(330px,42vw,460px)}
 body {height:calc(100dvh - var(--keyboard,0px));padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);overscroll-behavior:none}
-button,select,summary,.toggle,.settings-row,.icon-link,.chrome-sub :is(button,select) {min-height:44px;touch-action:manipulation}
+button,select,summary,.toggle,.settings-row,.icon-link,.hub-notices,.chrome-sub :is(button,select) {min-height:44px;touch-action:manipulation}
 input:not([type=checkbox]),select,textarea,.search input {font-size:16px}
 input[type=checkbox] {width:22px;height:22px}
 .project-add input,.search input {min-height:42px}

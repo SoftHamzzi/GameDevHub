@@ -66,10 +66,11 @@ class ProjectCase(unittest.TestCase):
         return snapshot(load_project(self.folder))
 
     @contextmanager
-    def hub(self, *names, ancestors=f'http://{page}', phone=None):
-        """An asset hub that tells its project by these paths, the way GameAssetHub joins them, and `phone` as its phone access."""
+    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None):
+        """An asset hub that tells its project by these paths, the way GameAssetHub joins them, `phone` as its phone access
+        and `notifications` as the devices it notifies."""
         project = {'project': sha256('\0'.join(map(os.path.normcase, names)).encode()).hexdigest()} if names else {}
-        answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone}
+        answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone, '/api/notifications': notifications}
 
         class Hub(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -600,6 +601,19 @@ class ToolTests(ProjectCase):
                 self.assertEqual(server.running_asset_hub(self.config(asset_hub={'url': url})), url)
                 found = server.running_asset_hub(self.config(asset_hub={'url': url, 'server': 'hub/server.py'}))
                 self.assertEqual(found, url if with_program else None)
+
+    def test_the_dashboard_says_whether_the_hub_notifies_and_where_that_is_set(self):
+        config = self.put('hub_config.json', {})
+        project = load_project(self.folder)
+        phone_on = {'state': 'on', 'address': 'https://pc.example.ts.net', 'approved': 'https://pc.example.ts.net'}
+        # A device whose address was turned off is not told, so it does not count. An older hub answers 404.
+        for devices, count in (([{'paused': False}, {'paused': True}, {'paused': False}], 2), ([], 0), (None, None)):
+            with self.subTest(count=count), self.hub(config, phone=phone_on, notifications=devices is not None and {'devices': devices} or None) as url:
+                for state, place in ((server.asset_hub_state(project, self.page), url), (server.asset_hub_from_afar(url), 'https://pc.example.ts.net')):
+                    self.assertEqual(state['notifications'], None if count is None else {'devices': count, 'address': place + '/assethub/#notifications'})
+        with self.hub(config, phone={'state': 'ready'}, notifications={'devices': []}) as url:
+            self.assertIsNone(server.asset_hub_from_afar(url)['notifications'])
+        self.assertIsNone(server.asset_hub_state(project, self.page)['notifications'])
 
     def test_a_hub_without_a_settings_file_is_known_by_its_folder(self):
         project = self.config(asset_hub={'server': 'hub/server.py'})

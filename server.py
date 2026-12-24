@@ -663,6 +663,17 @@ def tool_from_afar(url):
     return dict(this_pc=False, running=bool(url), address=address)
 
 
+def hub_notifications(url, address):
+    """How many devices the asset hub tells about new review requests, and where each device turns that on.
+    None for an older hub that cannot."""
+    try:
+        with fetch(url + '/api/notifications', timeout=2) as response:
+            devices = json.loads(response.read(65536))['devices']
+        return dict(devices=sum(not device['paused'] for device in devices), address=f'{address}#notifications')
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
 def asset_hub_from_afar(url):
     """The asset hub as another device sees it. It lets devices in through one approved address, so only it can name that."""
     address = None
@@ -675,7 +686,7 @@ def asset_hub_from_afar(url):
                 address = access['address'] + HUB_APP_PATH
         except (OSError, ValueError):
             pass  # An older hub has no phone access.
-    return dict(this_pc=False, running=bool(url), address=address)
+    return dict(this_pc=False, running=bool(url), address=address, notifications=hub_notifications(url, address) if address else None)
 
 
 def hub_files(project):
@@ -737,7 +748,8 @@ def hub_command(project, host):
 def asset_hub_state(project, host):
     url = running_asset_hub(project)
     return dict(this_pc=True, running=local_page(url + '/', f'http://{host}') if url else None, can_start=hub_files(project)[0] is not None,
-                command=subprocess.list2cmdline(['python', *hub_command(project, host)]))
+                command=subprocess.list2cmdline(['python', *hub_command(project, host)]),
+                notifications=hub_notifications(url, url + HUB_APP_PATH) if url else None)
 
 
 def start_asset_hub(project, host):

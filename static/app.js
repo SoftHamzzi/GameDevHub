@@ -55,6 +55,7 @@ const icons = {
   heart: 'M12 20 4.5 12.5a4.6 4.6 0 0 1 0-6.6 4.6 4.6 0 0 1 6.5 0l1 1 1-1a4.6 4.6 0 0 1 6.5 0 4.6 4.6 0 0 1 0 6.6L12 20Z',
   box: 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm-8 4.5 8 4.5 8-4.5M12 12v9',
   external: 'M14 4h6v6M20 4 10 14M9 5H4v15h15v-5',
+  bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
   zoomIn: 'M5 12h14M12 5v14',
   zoomOut: 'M5 12h14',
   fit: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
@@ -469,7 +470,7 @@ function toolStatus(id) {
   const page = status?.running;
   return [el('span', { class: 'loaded-count' }, el('i', { class: 'status-dot', 'data-tone': page ? 'good' : null }),
     starting ? t('tool_starting') : !status ? t('tool_checking') : page?.url ? page.url.replace(/^http:\/\/|\/$/g, '') : page ? t('tool_on_the_pc') : t('tool_not_running')),
-  iconButton('refresh', t('check_again'), 'probe', id), page?.url && el('a', { class: 'icon-link', href: page.url, target: '_blank', rel: 'noopener noreferrer', title: t('open_in_browser'), 'aria-label': t('open_in_browser') }, icon('external'))];
+  id === 'asset-hub' && hubNotices('icon-link'), iconButton('refresh', t('check_again'), 'probe', id), page?.url && el('a', { class: 'icon-link', href: page.url, target: '_blank', rel: 'noopener noreferrer', title: t('open_in_browser'), 'aria-label': t('open_in_browser') }, icon('external'))];
 }
 async function syncTool(id) {
   const tool = tools.get(id);
@@ -478,13 +479,23 @@ async function syncTool(id) {
     tool.status = await projectApi('/api/tool', { id });
   } catch (error) { return showNotice(error.message, true); }
   drawTool(id);
-  if (id === 'asset-hub' && state.tab === 'overview') render();
+  if (id !== 'asset-hub') return;
+  drawAppSettings();
+  if (state.tab === 'overview') render();
+}
+// Whether new review requests are announced. Each device turns that on for itself, in the asset hub's own settings.
+function hubNotices(className) {
+  const notices = tools.get('asset-hub')?.status?.notifications;
+  if (!notices) return null;
+  const text = notices.devices ? t('hub_notices_on', { count: notices.devices }) : t('hub_notices_off'), small = className === 'icon-link';
+  return el('a', { class: className, href: notices.address, target: '_blank', rel: 'noopener', title: `${text}. ${t('hub_notices_help')}`, 'aria-label': small ? text : null, 'data-tone': notices.devices ? 'good' : null },
+    icon('bell'), small ? null : [span('', text), icon('external')]);
 }
 // From another device a tool opens in its own window, at the private address its own settings made.
 const awayLink = (id, className) => el('a', { class: className, href: tools.get(id).status.address, target: '_blank', rel: 'noopener' }, icon('box'), t('open_tool', { name: tools.get(id).name }), icon('external'));
 function awayLines(id) {
   const { name, status } = tools.get(id);
-  return status.address ? [awayLink(id, 'big-link'), p(t('tool_own_app'), 'muted')]
+  return status.address ? [awayLink(id, 'big-link'), id === 'asset-hub' && hubNotices('hub-notices'), p(t('tool_own_app'), 'muted')]
     : !status.running ? [p(t('tool_off_on_pc', { name }))]
       : [p(t('tool_no_address', { name })), p(id === 'asset-hub' ? t('hub_needs_phone_access') : t('tool_needs_serve'), 'muted')];
 }
@@ -536,7 +547,7 @@ function overview() {
     p(t('now_and_next_note'), 'card-note'),
     div('rows', next.length ? next : quiet(t('board_empty'))));
   const hub = tools.get('asset-hub')?.status;
-  return el('div', { class: 'scroll overview', 'data-scroll': 'overview' }, hub?.address && !hub.this_pc ? awayLink('asset-hub', 'card big-link') : null, cards,
+  return el('div', { class: 'scroll overview', 'data-scroll': 'overview' }, hub?.address && !hub.this_pc ? div('hub-card', awayLink('asset-hub', 'card big-link'), hubNotices('hub-notices')) : null, cards,
     el('section', { class: 'card' }, div('card-head', el('h2', {}, t('current_results')), pastFailures()),
       p(t('current_results_note'), 'card-note'),
       div('checks-body', bar(plan.checks, 'bar large'), legend(plan.checks))),
@@ -1623,8 +1634,15 @@ function drawAppSettings() {
   const install = installed.matches ? null : installPrompt ? button([icon('install'), t('app_install')], 'install', '', 'primary')
     : !touch.matches ? null : isSecureContext ? el('details', {}, el('summary', {}, t('app_install_how')), div('stack', homeSteps()))
       : quiet(t('app_needs_https'));
-  $('app-settings').replaceChildren(...[install, setup.this_pc ? button([icon('phone'), t('phone_use')], 'phone-setup') : quiet(t('settings_on_the_pc'))].filter(Boolean));
+  $('app-settings').replaceChildren(...[hubNotices('hub-notices'), install, setup.this_pc ? button([icon('phone'), t('phone_use')], 'phone-setup') : quiet(t('settings_on_the_pc'))].filter(Boolean));
 }
+$('settings-menu').addEventListener('beforetoggle', async event => {
+  const hub = tools.get('asset-hub');
+  if (event.newState !== 'open' || !hub || hub.starting) return;
+  // Only the state: the hub's own page loads when its tab is opened.
+  try { hub.status = await projectApi('/api/tool', { id: 'asset-hub' }); } catch { return; /* Its tab says what is wrong. */ }
+  drawAppSettings();
+});
 const outside = (text, href) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 async function showPhone(on) {
   const sheet = $('phone-setup');

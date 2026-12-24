@@ -696,7 +696,7 @@ class TouchTests(PhoneCase):
     def test_the_asset_hubs_notifications_are_shown_with_the_way_to_their_switch(self):
         config = self.put('hub_config.json', {})
         address = f'https://{NAME}:8443'
-        devices = {'devices': [{'paused': False}, {'paused': False}]}
+        devices = {'available': True, 'key': 'public', 'devices': [{'paused': False}, {'paused': False}]}
         with self.hub(config, phone={'state': 'on', 'address': address, 'approved': address}, notifications=devices) as hub:
             for name, words, there in (('phone', '리뷰 알림: 기기 2대에서 켜짐', address), ('pc', '리뷰 알림: 기기 2대에서 켜짐', hub), ('off', '리뷰 알림: 꺼짐', hub)):
                 if name == 'off':

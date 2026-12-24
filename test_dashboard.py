@@ -606,12 +606,14 @@ class ToolTests(ProjectCase):
         config = self.put('hub_config.json', {})
         project = load_project(self.folder)
         phone_on = {'state': 'on', 'address': 'https://pc.example.ts.net', 'approved': 'https://pc.example.ts.net'}
-        # A device whose address was turned off is not told, so it does not count. An older hub answers 404.
-        for devices, count in (([{'paused': False}, {'paused': True}, {'paused': False}], 2), ([], 0), (None, None)):
-            with self.subTest(count=count), self.hub(config, phone=phone_on, notifications=devices is not None and {'devices': devices} or None) as url:
+        # A device whose address was turned off is not told, so it does not count. Without a key none is. An older hub answers 404.
+        devices = [{'paused': False}, {'paused': True}, {'paused': False}]
+        ready = {'available': True, 'key': 'public', 'devices': devices}
+        for state, count in ((ready, 2), ({**ready, 'devices': []}, 0), ({**ready, 'key': None}, 0), ({**ready, 'available': False, 'key': None}, 0), (None, None)):
+            with self.subTest(state), self.hub(config, phone=phone_on, notifications=state) as url:
                 for state, place in ((server.asset_hub_state(project, self.page), url), (server.asset_hub_from_afar(url), 'https://pc.example.ts.net')):
                     self.assertEqual(state['notifications'], None if count is None else {'devices': count, 'address': place + '/assethub/#notifications'})
-        with self.hub(config, phone={'state': 'ready'}, notifications={'devices': []}) as url:
+        with self.hub(config, phone={'state': 'ready'}, notifications=ready) as url:
             self.assertIsNone(server.asset_hub_from_afar(url)['notifications'])
         self.assertIsNone(server.asset_hub_state(project, self.page)['notifications'])
 

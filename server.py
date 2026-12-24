@@ -665,11 +665,12 @@ def tool_from_afar(url):
 
 def hub_notifications(url, address):
     """How many devices the asset hub tells about new review requests, and where each device turns that on.
-    None for an older hub that cannot."""
+    It keeps its list when its key is lost, but then it can tell none of them. None for an older hub without notifications."""
     try:
         with fetch(url + '/api/notifications', timeout=2) as response:
-            devices = json.loads(response.read(65536))['devices']
-        return dict(devices=sum(not device['paused'] for device in devices), address=f'{address}#notifications')
+            state = json.loads(response.read(65536))
+        told = sum(not device['paused'] for device in state['devices']) if state['available'] and state['key'] else 0
+        return dict(devices=told, address=f'{address}#notifications')
     except (OSError, ValueError, LookupError, TypeError):
         return None
 

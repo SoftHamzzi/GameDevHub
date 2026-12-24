@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.2] - 2026-12-24
+
+- Opening the dashboard through a second private address no longer makes the first one wait.
+
 ## [1.0.1] - 2026-12-24
 
 - A phone no longer loses its connection for a moment, or waits, when the PC is so busy that Tailscale answers slowly. The page keeps working while the address is checked again beside it.

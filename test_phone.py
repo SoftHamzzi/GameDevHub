@@ -250,6 +250,29 @@ class PhonePageTests(PhoneCase):
             age(door.TRUST)
             self.assertFalse(door.private(address), 'silence does not count forever')
 
+    def test_a_question_about_another_address_does_not_hold_up_a_confirmed_one(self):
+        door, asked, go_on = phone.Door(4174), threading.Event(), threading.Event()
+        address, slow = f'https://{NAME}', []
+        def ask(port):
+            if slow:
+                asked.set()
+                go_on.wait(10)
+                raise phone.PhoneError('no answer')
+            return {address: 443}
+        with patch.object(phone, 'addresses', ask):
+            self.assertTrue(door.private(address))
+            slow.append(True)
+            door.read_at -= door.DENIED
+            other = threading.Thread(target=door.private, args=('https://other.example.ts.net',))
+            other.start()
+            self.assertTrue(asked.wait(5))
+            started = time.monotonic()
+            self.assertTrue(door.private(address))
+            self.assertLess(time.monotonic() - started, 5)
+            go_on.set()
+            other.join(5)
+            self.assertTrue(door.private(address), 'the missing answer was about the list, which was confirmed a moment ago')
+
     def test_turning_off_keeps_the_phone_out_even_when_tailscale_does_not_answer(self):
         self.settings.write(phone_access=True, phone_port=443)
         with serving(MapServer(0, self.settings)) as running:

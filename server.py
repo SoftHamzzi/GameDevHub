@@ -377,13 +377,15 @@ class MapServer(ThreadingHTTPServer):
         return view
 
     def review_view(self, project, afar):
-        """What waits for a choice in the asset hub. Another device gets it only while the hub itself lets that device in."""
+        """What waits for a choice or an answer in the asset hub. Another device gets it only while the hub itself lets that device in."""
         url = running_asset_hub(project)
         if not url or afar and not asset_hub_from_afar(url)['address']:
             return NO_REVIEWS
-        items, files = reviews.cards(project.root, url, reviews.waiting(url, fetch))
+        listed = reviews.listed(url, fetch)
+        items, files = reviews.cards(project.root, url, listed)
         self.review_files[project.key] = files
-        return dict(running=True, items=items)
+        late = reviews.unsent(listed)
+        return dict(running=True, items=items, **{'unsent': late} if late else {})
 
     def project_list(self):
         rows = []

@@ -254,7 +254,6 @@ async function refresh(force = false) {
       if (!changed) return;
       documents = new Map([...data.design_plan.design, ...data.design_plan.plans].map(doc => [doc.path, doc]));
       $('project-name').textContent = data.project;
-      document.title = `${data.project} · ${appName}`;
       syncTools();
       syncRail();
       $('tab-taste').hidden = !data.taste;
@@ -332,7 +331,9 @@ function syncMore() {
 // Only what waits for the person is counted in the navigation.
 function syncRail() {
   syncMore();
-  const badge = $('tab-overview').querySelector('.count'), waiting = data.design_plan.status.questions.count + (reviews?.items.length || 0);
+  // The list under "Choose now", where questions asked together are one. A question written only in a document is not in it.
+  const badge = $('tab-overview').querySelector('.count'), waiting = reviews?.items.length || 0;
+  document.title = `${waiting ? `(${count(waiting)}) ` : ''}${data.project} · ${appName}`;
   badge.textContent = waiting ? count(waiting) : '';
   badge.toggleAttribute('data-tone', !!waiting);
   if (waiting) badge.dataset.tone = 'info';
@@ -619,23 +620,40 @@ function choices() {
   else if (!reviews.running && !afar) body = div('start-card', icon('palette'), div('stack', p(t('hub_off_today'))),
     status.can_start ? button(starting ? t('tool_starting') : t('start_tool', { name: hub.name }), 'start-hub', 'asset-hub', 'primary', { disabled: starting ? '' : null }) : button(t('see_how'), 'tab', 'asset-hub'));
   else body = calm(t('choose_none'));
-  return el('section', { class: 'choose' }, heading(t('choose_now'), items.length ? span('caption', count(items.length)) : null), body, link);
+  const late = (!afar || status) && reviews?.unsent;
+  return el('section', { class: 'choose' }, heading(t('choose_now'), items.length ? span('caption', count(items.length)) : null), body,
+    late ? p([t('unsent_answers', late), ' ', toReview(late.id, t('choose_destination'), 'link')], 'unsent') : null, link);
 }
 const reviewKinds = { sound: 'wave', effect: 'star', model: 'box', image: 'palette' };
 /** A sound file's own shape: one line for each stretch of it. */
 const waveform = levels => svg('svg', { class: 'waveform', viewBox: `0 0 ${levels.length * 4} 104`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
   svg('path', { d: levels.map((level, index) => `M${index * 4 + 2} ${50 - level / 2}V${54 + level / 2}`).join('') }));
+/** To the asset hub's answer screen: in its own window where this page cannot show it, or else in its tab here. */
+function toReview(id, content, className, attrs) {
+  const { status } = tools.get('asset-hub');
+  const outside = !setup.this_pc ? status?.address : status?.running && !status.running.embeddable && status.running.page;
+  return outside ? el('a', { class: className, href: `${outside}#inbox=${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener', ...attrs }, content)
+    : button(content, 'review', id, className, attrs);
+}
+const categoryHue = name => [...name].reduce((hue, letter) => (hue * 31 + letter.codePointAt(0)) % 360, 0);
+const draftMark = item => item.draft ? chip(t('draft_saved'), 'warn') : null;
+/** A question has no picture, so its title stands where one would. */
+function questionCard(item) {
+  const { group } = item;
+  const size = item.withdrawn ? null : !group ? t('question_options', { count: item.options }) : t(group.left < group.count ? 'questions_left' : 'question_group', group);
+  return toReview(item.id, [el('span', { class: 'art ask', style: { '--hue': categoryHue(item.category) } }, item.category ? el('small', {}, item.category) : null, el('strong', {}, item.title)),
+    span('review-words', span('review-state', size ? span('caption', size) : null, draftMark(item), item.withdrawn ? chip(t('question_withdrawn')) : null))], 'review-card', { title: item.title });
+}
 function reviewCard(item) {
-  const { status } = tools.get('asset-hub'), title = reviewName(item), waves = item.waves.filter(wave => wave.length);
+  if (item.kind === 'question') return questionCard(item);
+  const title = reviewName(item), waves = item.waves.filter(wave => wave.length);
   const address = token => `/api/reviews/picture?${new URLSearchParams({ project: current.key, file: token, width: item.pictures.length > 1 ? 320 : 640 })}`;
   const art = item.pictures.length ? item.pictures.map(token => el('img', { src: address(token), alt: '', loading: 'lazy', decoding: 'async' }))
     : waves.length ? waves.slice(0, 3).map(waveform) : [icon(reviewKinds[item.kind] || 'palette')];
   const content = [el('span', { class: 'art', 'data-count': art.length, 'data-kind': item.pictures.length ? 'picture' : waves.length ? 'sound' : 'icon', 'data-icon': reviewKinds[item.kind] || 'palette' }, art,
-    item.pictures.length && item.sounds ? span('art-mark', icon('wave')) : null), span('review-words', el('b', {}, title), item.summary && item.summary !== title ? span('muted', item.summary) : null)];
-  const outside = !setup.this_pc ? status?.address : status?.running && !status.running.embeddable && status.running.page;
-  const about = [item.question, item.summary].filter(Boolean).join('\n') || title;
-  return outside ? el('a', { class: 'review-card', href: `${outside}#inbox=${encodeURIComponent(item.id)}`, target: '_blank', rel: 'noopener', title: about }, content)
-    : button(content, 'review', item.id, 'review-card', { title: about });
+    item.pictures.length && item.sounds ? span('art-mark', icon('wave')) : null), span('review-words', el('b', {}, title), item.summary && item.summary !== title ? span('muted', item.summary) : null,
+    item.draft ? span('review-state', draftMark(item)) : null)];
+  return toReview(item.id, content, 'review-card', { title: [item.question, item.summary].filter(Boolean).join('\n') || title });
 }
 /** The way to the release. Only the stretch of today, the next one and the last one carry their names. */
 function track() {

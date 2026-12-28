@@ -21,7 +21,7 @@ summary {padding-block:11px}
 .search {border-radius:22px}
 .segmented>button {min-height:42px;padding-inline:12px}
 .chrome-sub .segmented>button {min-width:44px;min-height:44px}
-.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*,.page-links>*,.page-head>*,.actions>*,.doc-markdown>*) {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*,.page-links>*,.page-head>*,.unsent>*,.actions>*,.doc-markdown>*) {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .row {min-height:46px}
 .pick,.rank {min-height:48px}
 .legend>* {min-height:44px;padding-inline:9px}

@@ -39,6 +39,13 @@ class PictureCase(ServerCase):
     def item(self, asset='Art/Bot', state='waiting', **values):
         return dict(asset_id=asset, name=asset.rsplit('/', 1)[-1], inbox_state=state, **{'request_files': [], **values})
 
+    def question(self, name, title, state='waiting', group=None, *, deliverable=False, draft=False, **values):
+        """A question as the asset hub lists it. `group` is (id, title, index, count) for one asked with others."""
+        asked = dict(id=name, category='Shop', multiple=False, cases=[], asker='Shop lead', requester_id='21', withdrawn_at=None, withdrawn_reason=None,
+                     group=group and dict(zip(('id', 'title', 'index', 'count'), group)))
+        return dict(self.item(f'question:{name}', state, question=asked, has_draft=draft, round_state={'deliverable': deliverable},
+                              choice={'question': title, 'options': [{'key': key, 'label': key} for key in 'ABC']}, **values), name=title)
+
 
 class ReviewTests(PictureCase):
     def cards(self, *items):
@@ -86,7 +93,68 @@ class ReviewTests(PictureCase):
 
     def test_an_older_hub_is_asked_by_its_first_address(self):
         with self.hub(inbox={'items': [self.item()]}) as url:
-            self.assertEqual([item['asset_id'] for item in reviews.waiting(url, server.fetch)], ['Art/Bot'])
+            self.assertEqual([item['asset_id'] for item in reviews.listed(url, server.fetch)], ['Art/Bot'])
+
+    def view(self, queue, **hub):
+        """What the first page is told, on this PC and on a phone that the asset hub does not let in."""
+        self.put('hub_config.json', {})
+        project = self.trusted()
+        self.settings.add(self.folder)
+        with self.hub(self.folder / 'hub_config.json', queue=queue and {'items': queue}, **hub), serving(MapServer(0, self.settings)) as running:
+            status, here = self.request(running, 'POST', f'/api/look?project={project.key}', {'at': 'reviews'})
+            self.assertEqual(status, 200)
+            with patch.object(server, 'asset_hub_from_afar', return_value={'address': None}):
+                return here, running.review_view(project, True)
+
+    def test_pictures_and_questions_share_one_list_and_questions_asked_together_count_as_one(self):
+        self.picture('Art/bot.png')
+        rules = ('g1', 'Lobby odds and ends', 0, 3)
+        queue = [self.question('door', 'Which door opens first?', group=(*rules[:2], 2, 3), draft=True),
+                 self.item(request_files=[{'path': 'Art/bot.png'}]),
+                 self.question('cart', 'Can a broken cart be repaired?', draft=True),
+                 self.question('lamp', 'Does the lamp flicker?', group=(*rules[:2], 1, 3)),
+                 self.question('sign', 'Where does the sign hang?', 'reviewed', group=(*rules[:2], 3, 3), deliverable=True),
+                 self.question('horn', 'Should boats answer?', 'withdrawn', draft=True)]
+        here, phone = self.view(queue)
+        group, picture, cart, horn = here['items']
+        self.assertEqual(group, dict(id='question:lamp', kind='question', category='Shop', title='Lobby odds and ends',
+                                     group={'count': 3, 'left': 2}, draft=True, withdrawn=False))
+        self.assertEqual((picture['id'], len(picture['pictures']), picture['draft']), ('Art/Bot', 1, False))
+        self.assertEqual(cart, dict(id='question:cart', kind='question', category='Shop', title='Can a broken cart be repaired?',
+                                    options=3, draft=True, withdrawn=False))
+        self.assertEqual((horn['id'], horn['withdrawn'], horn['draft']), ('question:horn', True, True))
+        self.assertEqual(phone, {'running': False, 'items': []})
+
+    def test_a_group_without_a_title_is_called_by_its_first_question(self):
+        files = {}
+        [card], files = self.cards(self.question('door', 'Which door?', group=('g', '', 2, 2)), self.question('lamp', 'Which lamp?', group=('g', '', 1, 2)))
+        self.assertEqual((card['title'], card['id'], files), ('Which lamp?', 'question:lamp', {}))
+
+    def test_an_answer_is_reported_only_when_it_was_not_delivered(self):
+        answered = lambda name, deliverable, group=None: self.question(name, name, 'reviewed', group, deliverable=deliverable)
+        sent = [answered('sent', False), self.question('open', 'Open?')]
+        self.assertIsNone(reviews.unsent(sent))
+        # Held until its group is answered to the end.
+        held = [answered('first', True, ('g', 'Two', 1, 2)), self.question('second', 'Second?', group=('g', 'Two', 2, 2))]
+        self.assertIsNone(reviews.unsent(held))
+        complete = [answered('first', True, ('g', 'Two', 1, 2)), answered('second', True, ('g', 'Two', 2, 2))]
+        self.assertEqual(reviews.unsent(complete), {'count': 2, 'id': 'question:first'})
+        picture = dict(self.item(state='reviewed'), round_state={'deliverable': True})
+        here, phone = self.view([picture, *held, *sent])
+        self.assertEqual(here['unsent'], {'count': 1, 'id': 'Art/Bot'})
+        self.assertNotIn('Art/Bot', [card['id'] for card in here['items']])
+        self.assertEqual(phone, {'running': False, 'items': []})
+
+    def test_the_list_of_an_older_hub_shows_as_before(self):
+        self.picture('Art/bot.png')
+        # It has no `question` or `has_draft`, and its first list also holds what was answered long ago.
+        inbox = [self.item(request_files=[{'path': 'Art/bot.png'}], choice={'question': 'Which colour?'}, request_summary='Two takes.'),
+                 self.item('Art/Old', 'reviewed')]
+        here, _ = self.view(None, inbox={'items': inbox})
+        self.assertEqual(here.keys(), {'running', 'items'})
+        [card] = here['items']
+        self.assertEqual((card['id'], card['name'], card['question'], card['summary'], len(card['pictures']), card['draft']),
+                         ('Art/Bot', 'Bot', 'Which colour?', 'Two takes.', 1, False))
 
 
 class DocumentPictureTests(PictureCase):

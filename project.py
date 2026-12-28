@@ -64,6 +64,11 @@ class Project:
         """Whether the project names something the owner has not allowed."""
         return not self.names.keys() <= self.allowed.keys()
 
+    @property
+    def hubs(self):
+        """The programs beside the project that hold things waiting for the person, as reviews.py names them."""
+        return ('asset-hub',) if self.asset_hub else ()
+
     def unchanged(self, program):
         """Whether a program, or a file with a mark, is still the one the owner allowed. Asked again each time before it is used."""
         name = str(program)

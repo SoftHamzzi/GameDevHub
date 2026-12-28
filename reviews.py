@@ -1,12 +1,15 @@
-"""What the asset hub is waiting to hear about, as cards for the first page (stdlib only)."""
+"""What waits in a hub for the person, as cards for the first page (stdlib only)."""
 
+from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import sha256
 import json
+from typing import Callable
 from urllib.error import HTTPError
 from urllib.parse import quote
 import wave
 
+from hub_i18n import msg
 import trust
 
 PICTURES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
@@ -16,10 +19,27 @@ ON_A_CARD = 4
 BARS = 40
 
 
+@dataclass(frozen=True)
+class Inbox:
+    """One kind of thing that waits for the person. It has a section on the first page and a view of its own."""
+    id: str
+    name: dict
+    icon: str
+    hub: str  # The program that holds it, by the name its state is asked for with. Several inboxes can share one.
+    takes: Callable  # Which entries of that program's list are its own.
+    of: str | None = None  # The part of the program's page that shows only these.
+    own: bool = False  # The dashboard's own, so another device answers them in here as well.
+
+
+# Another hub is one more entry here, with the way to find it in HUBS of server.py.
+INBOXES = (Inbox('questions', msg('inbox_questions'), 'help', 'asset-hub', lambda item: bool(item.get('question')), of='questions', own=True),
+           Inbox('asset-hub', msg('asset_hub'), 'palette', 'asset-hub', lambda item: not item.get('question')))
+
+
 def listed(url, fetch):
     """The hub's own list, newest first: what waits, and what was answered but never delivered.
-    An older hub has the same list under its first name."""
-    for path in ('/api/review-queue', '/api/review-inbox'):
+    An older hub does not know its parts, and one older still has the same list under its first name."""
+    for path in ('/api/review-queue?of=all', '/api/review-inbox'):
         try:
             with fetch(url + path, timeout=10) as response:
                 items = json.loads(response.read())['items']
@@ -65,11 +85,9 @@ def waits(item):
 
 
 def unsent(items):
-    """The answers that were given and not delivered, or None. One held while its group is still being answered is not late."""
-    open_groups = {group_of(item) for item in items if item.get('inbox_state') == 'waiting'} - {None}
-    late = [item['asset_id'] for item in items if item.get('inbox_state') == 'reviewed'
-            and (item.get('round_state') or {}).get('deliverable') and group_of(item) not in open_groups]
-    return dict(count=len(late), id=late[0]) if late else None
+    """The answers that were saved and not sent, or None."""
+    saved = [item['asset_id'] for item in items if item.get('inbox_state') == 'reviewed' and (item.get('round_state') or {}).get('deliverable')]
+    return dict(count=len(saved), id=saved[0]) if saved else None
 
 
 def question_card(members):

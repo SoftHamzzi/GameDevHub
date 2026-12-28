@@ -263,7 +263,12 @@ summary {cursor:pointer}
 
 /* Pages of cards: a picture or a shape first, its number second, words last. */
 .page {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:26px;width:min(1360px,100%);margin:0 auto;padding:22px 24px 36px}
-.page>section,.choose {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.page>section,.choose,.inbox {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.inbox-head {display:flex;align-items:center;gap:8px;min-width:0}
+.inbox-head>.hub-icon {color:var(--accent-text)}
+.inbox-head h3 {font-size:14px;font-weight:650}
+.inbox-head>.link {display:inline-flex;align-items:center;gap:4px;margin-left:auto}
+.inbox+.inbox {padding-top:14px;border-top:1px solid var(--border)}
 .page-head {display:flex;align-items:baseline;gap:9px;min-width:0}
 .page-head h2 {font-size:16px;font-weight:650}
 .page-head .link {margin-left:auto}

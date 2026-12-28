@@ -48,6 +48,7 @@ BUILD = sha256(b'\0'.join([str(HERE).encode('utf-8', 'surrogatepass'),
                            *(path.read_bytes() for path in sorted(HERE.glob('*.py')) if not path.name.startswith('test_'))])).hexdigest()[:16]
 ASSET_PORTS = range(8765, 8773)  # GameAssetHub starts at 8765 and moves up when a port is taken.
 HUB_APP_PATH = '/assethub/'  # Where its installed app lives.
+FRAMES_AFAR = (1, 6, 0)  # The first asset hub that lets a dashboard on another device show its page.
 MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
                '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.m4a': 'audio/mp4'}
 # Android tells installed web apps on one computer apart by path, not by port, so the installed app lives below its own.
@@ -69,7 +70,7 @@ WATCH, WATCH_TASTE = 30, 300  # Seconds between two looks at the projects' tools
 # Seconds: before the first look for a newer dashboard, so that whoever started this one has reached it; between two looks;
 # and between two questions to GitHub.
 UPDATE_FIRST, UPDATE_TURN, UPDATE_EVERY = 60, 60 * 60, 24 * 60 * 60
-NO_REVIEWS = {'running': False, 'items': []}
+NO_REVIEWS = {'inboxes': []}
 # A project's program runs from its approved files. Prepared code that lies beside them is not used, and none is written.
 CLEAN = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPYCACHEPREFIX': str(HERE / '__pycache__/projects')}
 BACKGROUND = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL,
@@ -274,8 +275,9 @@ class MapServer(ThreadingHTTPServer):
             answer = self.taste_view(project)
         elif at == 'reviews':
             answer = self.review_view(project, host is None)
-        elif at == 'asset-hub':
-            answer = asset_hub_state(project, host) if host else asset_hub_from_afar(running_asset_hub(project))
+        elif at in HUBS:
+            find, state, from_afar = HUBS[at]
+            answer = state(project, host) if host else from_afar(find(project), self.server_port)
         else:
             url = project.tools[int(at.removeprefix('tool-'))]['url']
             running = local_page(url, f'http://{host or LOOPBACK}')
@@ -425,15 +427,25 @@ class MapServer(ThreadingHTTPServer):
         return view
 
     def review_view(self, project, afar):
-        """What waits for a choice or an answer in the asset hub. Another device gets it only while the hub itself lets that device in."""
-        url = running_asset_hub(project)
-        if not url or afar and not asset_hub_from_afar(url)['address']:
-            return NO_REVIEWS
-        listed = reviews.listed(url, fetch)
-        items, files = reviews.cards(project.root, url, listed)
+        """What waits for a choice or an answer, by inbox. Another device gets it only while the hub itself lets that device in."""
+        lists, sections, files = {}, [], {}
+        for name in project.hubs:
+            find, _, from_afar = HUBS[name]
+            url = find(project)
+            if url and (not afar or from_afar(url)['address']):
+                lists[name] = url, reviews.listed(url, fetch)
+        for inbox in reviews.INBOXES:
+            section = dict(id=inbox.id, running=inbox.hub in lists, items=[])
+            if section['running']:
+                url, listed = lists[inbox.hub]
+                mine = [item for item in listed if inbox.takes(item)]
+                section['items'], shown = reviews.cards(project.root, url, mine)
+                files.update(shown)
+                if saved := reviews.unsent(mine):
+                    section['unsent'] = saved
+            sections.append(section)
         self.review_files[project.key] = files
-        late = reviews.unsent(listed)
-        return dict(running=True, items=items, **{'unsent': late} if late else {})
+        return dict(inboxes=sections)
 
     def project_list(self):
         rows = []
@@ -469,8 +481,11 @@ class MapHandler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', cache)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
+        # Another device finds the tools of this PC under this PC's private name.
+        name = re.fullmatch(r'([a-z0-9.-]+\.ts\.net)(?::[0-9]+)?', self.headers.get('Host', '').lower())
+        frames = [f'https://{name[1]}:*'] if name and not self.on_this_pc else [f'http://{name}:*' for name in THIS_PC]
         self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
-                         f"frame-src {' '.join(f'http://{name}:*' for name in THIS_PC)}; "
+                         f"frame-src {' '.join(frames)}; "
                          "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.connection.settimeout(PATIENCE)
         try:
@@ -840,7 +855,7 @@ def question(project):
 
 def places_of(project):
     """What of a project can be looked at beside its own files."""
-    return [*(['taste'] if project.taste else []), *(['asset-hub', 'reviews'] if project.asset_hub else []), *(f'tool-{index}' for index in range(len(project.tools)))]
+    return [*(['taste'] if project.taste else []), *project.hubs, *(['reviews'] if project.hubs else []), *(f'tool-{index}' for index in range(len(project.tools)))]
 
 
 def run_taste(project, *arguments):
@@ -948,9 +963,10 @@ def asset_hub_version(url):
     return version if kit.number(version) else None
 
 
-def asset_hub_from_afar(url):
-    """The asset hub as another device sees it. It lets devices in through one approved address, so only it can name that."""
-    address = None
+def asset_hub_from_afar(url, port=None):
+    """The asset hub as another device sees it. It lets devices in through one approved address, so only it can name that.
+    `frames` says whether it lets the dashboard at this port show its page there."""
+    address, frames = None, False
     if url:
         try:
             # The hub asks Tailscale before it answers.
@@ -958,9 +974,11 @@ def asset_hub_from_afar(url):
                 access = json.loads(response.read(65536))
             if access['state'] == 'on':  # In any other state the address is only a proposal.
                 address = access['address'] + HUB_APP_PATH
+                here = port and local_page(url + '/', f'http://{LOOPBACK}:{port}')
+                frames = bool(here and here['embeddable'] and (kit.number(asset_hub_version(url)) or ()) >= FRAMES_AFAR)
         except (OSError, ValueError):
             pass  # An older hub has no phone access.
-    return dict(this_pc=False, running=bool(url), address=address, notifications=hub_notifications(url, address) if address else None)
+    return dict(this_pc=False, running=bool(url), address=address, frames=frames, notifications=hub_notifications(url, address) if address else None)
 
 
 def hub_files(project):
@@ -1023,6 +1041,10 @@ def asset_hub_state(project, host):
     return dict(this_pc=True, running=local_page(url + '/', f'http://{host}') if url else None, can_start=hub_files(project)[0] is not None,
                 command=subprocess.list2cmdline(['python', *hub_command(project, host)]),
                 notifications=hub_notifications(url, url + HUB_APP_PATH) if url else None)
+
+
+# How to find each program that holds an inbox (reviews.py), and how it looks from this PC and from another device.
+HUBS = {'asset-hub': (running_asset_hub, asset_hub_state, asset_hub_from_afar)}
 
 
 def start_asset_hub(project, host):

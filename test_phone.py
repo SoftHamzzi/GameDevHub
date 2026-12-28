@@ -4,6 +4,7 @@ The layout tests drive a real browser. They run when GAMEDEVHUB_BROWSER_TESTS=1 
 """
 
 from functools import lru_cache
+from http.client import HTTPConnection
 import json
 import os
 import socket
@@ -273,8 +274,24 @@ class PhonePageTests(PhoneCase):
                 running.door.ask()
                 running.look_for_others()
                 self.assertEqual(self.request(running, 'GET', route, **{**AFAR, 'Host': f'{NAME}:8444'}),
-                                 (200, {'this_pc': False, 'running': True, 'address': address, 'notifications': None}))
-        self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None, 'notifications': None})
+                                 (200, {'this_pc': False, 'running': True, 'address': address, 'frames': False, 'notifications': None}))
+        self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None, 'frames': False, 'notifications': None})
+
+    def test_questions_open_in_the_dashboard_on_a_phone_when_the_asset_hub_allows_it(self):
+        access = {'state': 'on', 'address': f'https://{NAME}:8443'}
+        for version, ancestors, frames in (('1.6.0', 'http://127.0.0.1:4174', True), ('1.5.0', 'http://127.0.0.1:4174', False), ('1.6.0', "'none'", False), (None, 'http://127.0.0.1:4174', False)):
+            with self.subTest(version=version, ancestors=ancestors), self.hub(phone=access, version=version, ancestors=ancestors) as url:
+                self.assertIs(server.asset_hub_from_afar(url, 4174)['frames'], frames)
+        self.settings.write(phone_access=True)
+        with serving(MapServer(0, self.settings)) as running:
+            self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{running.server_port}')))
+            running.door.ask()
+            for headers, wanted in ((AFAR, f'frame-src https://{NAME}:*;'), ({}, 'frame-src http://127.0.0.1:* http://localhost:*;')):
+                connection = HTTPConnection('127.0.0.1', running.server_port, timeout=10)
+                connection.request('GET', server.APP_PATH, headers=headers)
+                with connection.getresponse() as answer:
+                    self.assertEqual((answer.status, wanted in answer.headers['Content-Security-Policy']), (200, True))
+                connection.close()
 
     def test_a_phone_gets_the_private_address_of_another_tool(self):
         table = 'http://127.0.0.1:5000/table'

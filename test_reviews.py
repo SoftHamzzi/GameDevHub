@@ -17,6 +17,12 @@ from snapshot import fact_lines, find_picture, schedule_state, subject, work_nam
 from test_dashboard import ServerCase, serving
 
 PNG = b'\x89PNG\r\n\x1a\n'
+# An asset hub that lets no other device in.
+SHUT = {'asset-hub': (server.running_asset_hub, server.asset_hub_state, lambda *_: {'address': None})}
+
+
+def nothing(*, running=False):
+    return {'inboxes': [{'id': name, 'running': running, 'items': []} for name in ('questions', 'asset-hub')]}
 
 
 def words_js(call, *values):
@@ -82,14 +88,15 @@ class ReviewTests(PictureCase):
         with self.hub(self.folder / 'hub_config.json', queue=queue), serving(MapServer(0, self.settings)) as running:
             get = lambda route, headers={}, **values: self.request(running, 'GET', f'{route}?{urlencode({"project": project.key, **values})}', **headers)
             status, view = look(running)
-            self.assertEqual((status, view['running'], [card['id'] for card in view['items']]), (200, True, ['Art/Bot']))
-            self.assertEqual(get('/api/reviews/picture', file=view['items'][0]['pictures'][0]), (200, picture.read_bytes()))
+            questions, assets = view['inboxes']
+            self.assertEqual((status, assets['running'], [card['id'] for card in assets['items']], questions), (200, True, ['Art/Bot'], nothing(running=True)['inboxes'][0]))
+            self.assertEqual(get('/api/reviews/picture', file=assets['items'][0]['pictures'][0]), (200, picture.read_bytes()))
             self.assertEqual(get('/api/reviews/picture', file='Art/bot.png')[0], 404)
             # A phone that the hub does not let in does not see the hub's reviews here either.
-            with patch.object(server, 'asset_hub_from_afar', return_value={'address': None}):
-                self.assertEqual(running.review_view(project, True), {'running': False, 'items': []})
+            with patch.dict(server.HUBS, SHUT):
+                self.assertEqual(running.review_view(project, True), nothing())
         with serving(MapServer(0, self.settings)) as running, patch.object(server, 'ASSET_PORTS', []):
-            self.assertEqual(look(running), (200, {'running': False, 'items': []}))
+            self.assertEqual(look(running), (200, server.NO_REVIEWS))
 
     def test_an_older_hub_is_asked_by_its_first_address(self):
         with self.hub(inbox={'items': [self.item()]}) as url:
@@ -103,10 +110,10 @@ class ReviewTests(PictureCase):
         with self.hub(self.folder / 'hub_config.json', queue=queue and {'items': queue}, **hub), serving(MapServer(0, self.settings)) as running:
             status, here = self.request(running, 'POST', f'/api/look?project={project.key}', {'at': 'reviews'})
             self.assertEqual(status, 200)
-            with patch.object(server, 'asset_hub_from_afar', return_value={'address': None}):
+            with patch.dict(server.HUBS, SHUT):
                 return here, running.review_view(project, True)
 
-    def test_pictures_and_questions_share_one_list_and_questions_asked_together_count_as_one(self):
+    def test_questions_and_pictures_have_a_section_each_and_questions_asked_together_count_as_one(self):
         self.picture('Art/bot.png')
         rules = ('g1', 'Lobby odds and ends', 0, 3)
         queue = [self.question('door', 'Which door opens first?', group=(*rules[:2], 2, 3), draft=True),
@@ -116,14 +123,23 @@ class ReviewTests(PictureCase):
                  self.question('sign', 'Where does the sign hang?', 'reviewed', group=(*rules[:2], 3, 3), deliverable=True),
                  self.question('horn', 'Should boats answer?', 'withdrawn', draft=True)]
         here, phone = self.view(queue)
-        group, picture, cart, horn = here['items']
+        questions, assets = here['inboxes']
+        self.assertEqual([(part['id'], part['running'], part.get('unsent')) for part in here['inboxes']],
+                         [('questions', True, {'count': 1, 'id': 'question:sign'}), ('asset-hub', True, None)])
+        (group, cart, horn), [picture] = questions['items'], assets['items']
         self.assertEqual(group, dict(id='question:lamp', kind='question', category='Shop', title='Lobby odds and ends',
                                      group={'count': 3, 'left': 2}, draft=True, withdrawn=False))
         self.assertEqual((picture['id'], len(picture['pictures']), picture['draft']), ('Art/Bot', 1, False))
         self.assertEqual(cart, dict(id='question:cart', kind='question', category='Shop', title='Can a broken cart be repaired?',
                                     options=3, draft=True, withdrawn=False))
         self.assertEqual((horn['id'], horn['withdrawn'], horn['draft']), ('question:horn', True, True))
-        self.assertEqual(phone, {'running': False, 'items': []})
+        self.assertEqual(phone, nothing())
+
+    def test_another_hub_is_one_more_entry(self):
+        other = reviews.Inbox('sounds', {'id': 'asset_hub'}, 'wave', 'asset-hub', lambda item: item['asset_id'].startswith('Sound/'))
+        with patch.object(reviews, 'INBOXES', (*reviews.INBOXES, other)):
+            here, _ = self.view([self.item('Sound/Horn')])
+        self.assertEqual([(part['id'], len(part['items'])) for part in here['inboxes']], [('questions', 0), ('asset-hub', 1), ('sounds', 1)])
 
     def test_a_group_without_a_title_is_called_by_its_first_question(self):
         files = {}
@@ -134,16 +150,16 @@ class ReviewTests(PictureCase):
         answered = lambda name, deliverable, group=None: self.question(name, name, 'reviewed', group, deliverable=deliverable)
         sent = [answered('sent', False), self.question('open', 'Open?')]
         self.assertIsNone(reviews.unsent(sent))
-        # Held until its group is answered to the end.
+        # Saved, while the rest of its group still waits.
         held = [answered('first', True, ('g', 'Two', 1, 2)), self.question('second', 'Second?', group=('g', 'Two', 2, 2))]
-        self.assertIsNone(reviews.unsent(held))
+        self.assertEqual(reviews.unsent(held), {'count': 1, 'id': 'question:first'})
         complete = [answered('first', True, ('g', 'Two', 1, 2)), answered('second', True, ('g', 'Two', 2, 2))]
         self.assertEqual(reviews.unsent(complete), {'count': 2, 'id': 'question:first'})
         picture = dict(self.item(state='reviewed'), round_state={'deliverable': True})
         here, phone = self.view([picture, *held, *sent])
-        self.assertEqual(here['unsent'], {'count': 1, 'id': 'Art/Bot'})
-        self.assertNotIn('Art/Bot', [card['id'] for card in here['items']])
-        self.assertEqual(phone, {'running': False, 'items': []})
+        questions, assets = here['inboxes']
+        self.assertEqual((questions['unsent']['id'], assets['unsent'], assets['items']), ('question:first', {'count': 1, 'id': 'Art/Bot'}, []))
+        self.assertEqual(phone, nothing())
 
     def test_the_list_of_an_older_hub_shows_as_before(self):
         self.picture('Art/bot.png')
@@ -151,8 +167,9 @@ class ReviewTests(PictureCase):
         inbox = [self.item(request_files=[{'path': 'Art/bot.png'}], choice={'question': 'Which colour?'}, request_summary='Two takes.'),
                  self.item('Art/Old', 'reviewed')]
         here, _ = self.view(None, inbox={'items': inbox})
-        self.assertEqual(here.keys(), {'running', 'items'})
-        [card] = here['items']
+        questions, assets = here['inboxes']
+        self.assertEqual((questions, 'unsent' in assets), (nothing(running=True)['inboxes'][0], False))
+        [card] = assets['items']
         self.assertEqual((card['id'], card['name'], card['question'], card['summary'], len(card['pictures']), card['draft']),
                          ('Art/Bot', 'Bot', 'Which colour?', 'Two takes.', 1, False))
 

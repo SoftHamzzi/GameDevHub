@@ -233,7 +233,8 @@ class LaterLinkTests(StrangerCase, PictureCase):
         queue = {'items': [self.item(request_files=[{'path': 'Art/bot.png'}])]}
         with self.hub(self.folder / 'hub_config.json', queue=queue), serving(MapServer(0, self.settings)) as running, \
                 patch.object(server, 'small_picture', return_value=(b'small', 'image/jpeg')):
-            [card] = self.request(running, 'POST', '/api/look', {'at': 'reviews'})[1]['items']
+            _, assets = self.request(running, 'POST', '/api/look', {'at': 'reviews'})[1]['inboxes']
+            [card] = assets['items']
             first, second = self.request(running, 'POST', '/api/look', {'at': 'taste'})[1]['records'][0]['media']
             at = {'review': '/api/reviews/picture?file=' + card['pictures'][0], 'taste': '/api/taste/media?file=' + first['file'], 'taste outside': '/api/taste/media?file=' + second['file']}
             for name, picture in shown.items():

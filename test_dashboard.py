@@ -73,19 +73,19 @@ class ProjectCase(unittest.TestCase):
         return snapshot(load_project(self.folder))
 
     @contextmanager
-    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None, queue=None, inbox=None):
+    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None, queue=None, inbox=None, version=None):
         """An asset hub that tells its project by these paths, the way GameAssetHub joins them, `phone` as its phone access,
         `notifications` as the devices it notifies and `queue` as its waiting reviews (`inbox` in an older one)."""
         project = {'project': sha256('\0'.join(map(os.path.normcase, names)).encode()).hexdigest()} if names else {}
         answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone, '/api/notifications': notifications,
-                   '/api/review-queue': queue, '/api/review-inbox': inbox}
+                   '/api/review-queue': queue, '/api/review-inbox': inbox, '/api/update': version and {'version': version}}
 
         class Hub(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_GET(self):
-                answer = answers.get(self.path, '')
+                answer = answers.get(self.path.partition('?')[0], '')
                 body = json.dumps(answer).encode() if answer else b''
                 self.send_response(404 if answer is None else 200)
                 self.send_header('Content-Security-Policy', f"default-src 'self'; frame-ancestors {ancestors}")
@@ -594,7 +594,8 @@ class ToolTests(ProjectCase):
     def test_only_the_hub_of_this_project_is_shown_and_only_when_it_allows_it(self):
         config = self.put('hub_config.json', {})
         project = self.trusted()
-        self.assertEqual(snapshot(project)['tools'], [{'id': 'asset-hub', 'name': msg('asset_hub')}])
+        self.assertEqual([(tool['id'], tool['name'], tool['hub'], tool['of'], tool['own']) for tool in snapshot(project)['tools']],
+                         [('questions', msg('inbox_questions'), 'asset-hub', 'questions', True), ('asset-hub', msg('asset_hub'), 'asset-hub', None, False)])
         with self.hub(config) as url:
             self.assertEqual(server.asset_hub_state(project, self.page)['running'], {'url': url + '/', 'page': url + '/', 'embeddable': True})
         with self.hub(config, ancestors="'none'"):

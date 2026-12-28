@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 from urllib.error import HTTPError
@@ -54,6 +55,19 @@ def local_page(url, origin):
         embeddable = answer.code < 400 and urlsplit(page)[:2] == urlsplit(url)[:2] and (
             bool({'*', origin, origin.rpartition(':')[0] + ':*'} & set(allowed[1].split())) if allowed else 'X-Frame-Options' not in answer.headers)
     return dict(url=url, page=page if embeddable else url, embeddable=embeddable)
+
+
+def free_port(ports):
+    """The first of these ports that nothing listens at, or None."""
+    for port in ports:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if sys.platform == 'win32' else socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind((LOOPBACK, port))
+            except OSError:
+                continue
+            return port
+    return None
 
 
 def start(program, *arguments, folder):

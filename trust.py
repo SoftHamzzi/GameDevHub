@@ -44,14 +44,16 @@ def is_file(path):
     return not leads_through_link(path) and path.is_file()
 
 
-def walk(folder, skip=()):
-    """Every file and link below a folder, and whether it is a link. What one leads to is not looked for."""
+def walk(folder, skip=(), top=None):
+    """Every file and link below a folder, and whether it is a link. What one leads to is not looked for.
+    `skip` is left out everywhere, `top` only directly in `folder`."""
     waiting = [folder]
     while waiting:
         try:
-            with os.scandir(waiting.pop()) as entries:
+            at = waiting.pop()
+            with os.scandir(at) as entries:
                 for entry in entries:
-                    if entry.name in skip:
+                    if entry.name in skip or at is folder and entry.name == top:
                         continue
                     info = entry.stat(follow_symlinks=False)
                     if leads_away(info):
@@ -111,7 +113,7 @@ def there_now(root, name, outside=False):
 def seal(folder, keeps=None):
     """One mark for all files of a program's folder, so that any change to one shows. `keeps` is the folder it writes in while it runs."""
     marks = []
-    for path, link in walk(folder, NOT_THE_PROGRAM | {keeps}):
+    for path, link in walk(folder, NOT_THE_PROGRAM, keeps):
         if link:
             raise TrustError(msg('program_folder_link', path=str(path)))  # What it leads to could change without this mark.
         marks.append(path.relative_to(folder).as_posix().encode('utf-8', 'surrogatepass') + b'\0' + content(path))

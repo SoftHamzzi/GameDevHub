@@ -676,7 +676,7 @@ class ToolTests(ProjectCase):
         settings = {'server': 'tools/hub/server.py', 'config': 'art/hub.json'}
         script = self.put('tools/hub/server.py', '')
         project = self.config(plugins={'asset-hub': settings})
-        with patch.object(programs.subprocess, 'Popen') as launch, patch.object(plugins.Plugin, 'running', side_effect=[None, 'http://127.0.0.1:8766']):
+        with patch.object(plugins, 'free_port', return_value=8765), patch.object(programs.subprocess, 'Popen') as launch, patch.object(plugins.Plugin, 'running', side_effect=[None, 'http://127.0.0.1:8766']):
             self.assertEqual(asset_hub().start(project, self.page), 'http://127.0.0.1:8766')
         self.assertEqual(launch.call_args.args[0][1:], [str(script), '--repo-root', str(self.folder), '--config', str(config), '--embed-origin', f'http://{self.page}', '--no-browser'])
         self.assertEqual(launch.call_args.kwargs['cwd'], self.folder)
@@ -709,7 +709,7 @@ class ToolTests(ProjectCase):
 SOUND_HUB = '''
 from plugins import Plugin
 words = dict.fromkeys(('ko', 'en', 'ja', 'zh'), 'Sounds')
-PLUGIN = Plugin(id='sound-hub', name=words, about=words, icon='M4 12h16', repository='https://example.com/SoundHub.git', oldest='1.0.0', ports=range(8780, 8782), inbox=True)
+PLUGIN = Plugin(id='sound-hub', name=words, about=words, icon='M4 12h16', repository='https://example.com/SoundHub.git', oldest='1.0.0', ports=range(8780, 8782), page='/sounds/', inbox=True, keeps='state')
 '''
 
 
@@ -727,11 +727,32 @@ class PluginTests(ServerCase):
                 [section] = ask('/api/look', at='reviews')[1]['inboxes']
                 self.assertEqual((section['id'], section['running'], [card['id'] for card in section['items']]), ('sound-hub', True, ['horn']))
                 state = ask('/api/plugins/sound-hub/start')[1]
-                self.assertEqual((state['running']['url'], state['too_old']), (url + '/', False))
+                self.assertEqual((state['running']['url'], state['too_old']), (url + '/sounds/', False))
                 self.assertEqual(ask('/api/plugins/asset-hub/start')[0], 404)  # This project does not name it.
                 running.plugin_versions[project.key] = {'sound-hub': '1.2.0'}
                 listed = {plugin['id']: (plugin['version'], plugin['state']) for plugin in self.request(running, 'GET', f'/api/setup?project={project.key}')[1]['plugins']}
                 self.assertEqual(listed, {'asset-hub': (None, 'none'), 'sound-hub': ('1.2.0', 'unknown')})
+
+    def test_only_the_folder_a_plugin_writes_in_may_change_without_a_question(self):
+        self.put('sound_hub/__init__.py', SOUND_HUB, self.home / 'plugins')
+        plugin = plugins.load(self.home / 'plugins')['sound-hub']
+        program = self.put('sounds/server.py', '')
+        self.put('sounds/lib/state/code.py', 'x = 1\n')
+        before = plugin.mark(program)
+        self.put('sounds/state/list.json', {})
+        self.assertEqual(plugin.mark(program), before)
+        self.put('sounds/lib/state/code.py', 'x = 2\n')
+        self.assertNotEqual(plugin.mark(program), before)
+
+    def test_a_second_project_starts_its_hub_at_another_port(self):
+        project = self.config(plugins={'asset-hub': {'server': 'hub/server.py'}})
+        with socket.create_server(('127.0.0.1', 0)) as taken:
+            port = taken.getsockname()[1]
+            self.assertEqual(programs.free_port(range(port, port + 1)), None)
+        for free, given in ((8765, None), (8767, '8767')):
+            with self.subTest(free), patch.object(plugins, 'free_port', return_value=free):
+                command = asset_hub().command(project, self.page)
+                self.assertEqual(command[command.index('--port') + 1] if '--port' in command else None, given)
 
     def test_nothing_outside_a_plugins_folder_names_it(self):
         here = Path(server.__file__).parent

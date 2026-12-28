@@ -426,10 +426,12 @@ class Setup:
         return packed
 
     def run_setup(self, project, *options):
-        named = []
+        named, chosen = [], json_object(self.store(project.root) / 'installed.json').get('folders', {})
         for plugin in plugins.PLUGINS.values():
             if plugin.kit_folder:
                 own = self.folder / 'tools' / plugin.kit_folder  # The only copy the kit connects to the AI tool.
+                if project.moved and chosen.get(plugin.id):
+                    continue  # The project still names it the old way. GameDevKit knows the copy the person chose, and checks it.
                 folder = self.plugin_folder(project, plugin) if 'server' in project.plugins.get(plugin.id, {}) else own
                 if folder:
                     named.append(f'--{plugin.id}-dir={own if folder == self.old_place(project, plugin) else folder}')

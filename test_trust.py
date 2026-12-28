@@ -446,6 +446,11 @@ class SetupTrustTests(SetupCase):
                     kit.Setup(self.state).run_setup(project, '--plan')
                 given = [Path(option.partition('=')[2]) for option in asked.call_args[0] if str(option).startswith('--asset-hub-dir=')]
                 self.assertEqual(given, [wanted] if wanted else [])
+        self.installed(kit='1.1.0', off=[], folders={'asset-hub': str(theirs)})
+        project = self.config(asset_hub={'server': 'Scripts/Hub/server.py'})
+        with patch.object(kit.Setup, 'run_kit') as asked:
+            kit.Setup(self.state).run_setup(project, '--plan')
+        self.assertFalse([option for option in asked.call_args[0] if str(option).startswith('--asset-hub-dir=')], 'the kit goes on with the copy the person chose')
 
     def test_the_owners_own_asset_hub_needs_no_question(self):
         self.put('hub_config.json', {})

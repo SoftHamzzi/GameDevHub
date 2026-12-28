@@ -550,7 +550,7 @@ function toolStatus(id) {
   const tool = tools.get(id), { status, starting } = tool.program;
   const page = status?.running, address = page?.url && partOf(tool, page.page || page.url);
   return [el('span', { class: 'loaded-count' }, el('i', { class: 'status-dot', 'data-tone': page ? 'good' : null }),
-    starting ? t('tool_starting') : !status ? t('tool_checking') : page?.url ? page.url.replace(/^http:\/\/|\/$/g, '') : page ? t('tool_on_the_pc') : t('tool_not_running')),
+    starting ? t('tool_starting') : !status ? t('tool_checking') : page?.url ? (tool.program.plugin ? new URL(page.url).host : page.url.replace(/^http:\/\/|\/$/g, '')) : page ? t('tool_on_the_pc') : t('tool_not_running')),
   tool.plugin && pluginNotices(tool.program, 'icon-link'), iconButton('refresh', t('check_again'), 'probe', id), address && el('a', { class: 'icon-link', href: address, target: '_blank', rel: 'noopener noreferrer', title: t('open_in_browser'), 'aria-label': t('open_in_browser') }, icon('external'))];
 }
 async function syncTool(id) {

@@ -44,7 +44,7 @@ It listens on `127.0.0.1` only and answers these addresses with JSON.
 | `GET /api/phone` | `state` (`"on"` when open) and `address` | Its place on the owner's other devices. Without it a phone says how to turn access on |
 | `GET /api/notifications` | `available`, `key`, `devices` (each with `paused`) | Showing whether it notifies. Without it nothing is shown |
 
-**The program** is started as `python server.py --repo-root <project> [--config <file>] --embed-origin <dashboard> [--port <number>] --no-browser`. It must open no window and take the next port of `ports` when one is taken, unless `--port` is given.
+**The program** is started as `python server.py --repo-root <project> [--config <file>] --embed-origin <dashboard> [--port <number>] --no-browser`. It must open no window. Without `--port` it listens on the first of `ports`. The dashboard gives it another one of them when that is taken. A port that is taken is an error, not a reason to take the next.
 
 **`project`** is the SHA-256, in hexadecimal, of the full path of the settings file. When that file lies outside the project, the project folder follows after a zero byte; without a settings file it is the project folder alone. Every path goes through `os.path.normcase` first.
 

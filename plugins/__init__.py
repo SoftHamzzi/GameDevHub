@@ -15,7 +15,7 @@ import time
 from urllib.parse import urlsplit
 
 from hub_i18n import msg
-from programs import LOOPBACK, ToolError, fetch, local_page, number, start
+from programs import LOOPBACK, ToolError, fetch, free_port, local_page, number, start
 import trust
 
 
@@ -28,7 +28,7 @@ class Plugin:
     icon: str  # The path of a drawing, 24 by 24.
     repository: str  # Where its releases are, on GitHub.
     oldest: str  # The first version that works here.
-    ports: range  # Where it listens: the first one, or a later one when that is taken.
+    ports: range  # Where it listens: the first one, or the one the dashboard gives it when that is taken.
     page: str = '/'  # Where its own page is.
     settings_file: str | None = None  # Its settings in a project's folder. A project that has this file uses the hub.
     inbox: bool = False  # Whether things wait in it for the person. They get a section of their own on the first page.
@@ -105,7 +105,7 @@ class Plugin:
         """The hub as this PC sees it."""
         url = self.running(project)
         version = self.version(url) if url else None
-        return dict(this_pc=True, running=local_page(url + '/', f'http://{host}') if url else None, version=version, too_old=bool(url) and not self.works(version),
+        return dict(this_pc=True, running=local_page(url + self.page, f'http://{host}') if url else None, version=version, too_old=bool(url) and not self.works(version),
                     oldest=self.oldest, can_start=self.files(project)[0] is not None, command=subprocess.list2cmdline(['python', *self.command(project, host)]),
                     notifications=self.notifications(url, url + self.page) if url else None)
 
@@ -121,7 +121,7 @@ class Plugin:
                     access = json.loads(response.read(65536))
                 if access['state'] == 'on':  # In any other state the address is only a proposal.
                     address = access['address'] + self.page
-                    page = local_page(url + '/', f'http://{LOOPBACK}:{port}')
+                    page = local_page(url + self.page, f'http://{LOOPBACK}:{port}')
                     frames = bool(page and page['embeddable'])
             except (OSError, ValueError, LookupError, TypeError):
                 pass  # It has no phone access.
@@ -136,9 +136,10 @@ class Plugin:
     def command(self, project, host):
         """Arguments that start the hub for exactly this project. Without a known program they still tell a person what to run."""
         named = project.plugins[self.id]
+        port = urlsplit(named['url']).port if 'url' in named else free_port(self.ports)
         return [str(self.files(project)[0] or 'server.py'), '--repo-root', str(project.root),
                 *(['--config', str(project.root / named['config'])] if 'config' in named else []), '--embed-origin', f'http://{host}',
-                *(['--port', str(urlsplit(named['url']).port)] if 'url' in named else []), '--no-browser']
+                *(['--port', str(port)] if 'url' in named or port not in (None, self.ports[0]) else []), '--no-browser']
 
     def start(self, project, host):
         if url := self.running(project):

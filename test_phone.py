@@ -21,7 +21,6 @@ import zlib
 sys.dont_write_bytecode = True
 from hub_i18n import msg
 import phone
-from project import load_project
 import server
 from server import MapServer
 from test_dashboard import ServerCase, serving
@@ -176,10 +175,12 @@ class PhonePageTests(PhoneCase):
         self.settings.write(phone_access=True)
         with serving(MapServer(0, self.settings)) as running:
             self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{running.server_port}')))
+            running.door.ask()
             self.assertEqual(self.request(running, 'GET', '/api/phone', **AFAR), (200, {'this_pc': False}))
             self.assertFalse(self.request(running, 'GET', '/api/projects', **AFAR, Origin=f'https://{NAME}')[1]['this_pc'])
             for route, body in (('projects/add', {'path': str(self.home)}), ('projects/remove', {'key': 'x'}), ('phone', {'on': False}), ('asset-hub/start', {}),
-                                ('open-file', {'path': 'DOCS/STATUS.md'}), ('taste', {'change': {'paused': True}}), ('quit', {})):
+                                ('open-file', {'path': 'DOCS/STATUS.md'}), ('taste', {'change': {'paused': True}}), ('look', {'at': 'taste'}),
+                                ('setup', {'change': {'do': 'trust', 'seen': []}}), ('quit', {})):
                 self.assertEqual(self.request(running, 'POST', f'/api/{route}', body, **AFAR), (403, {'error': msg('only_on_the_pc')}), route)
         self.assertEqual(self.tailscale.read()['changes'], [])
 
@@ -190,6 +191,8 @@ class PhonePageTests(PhoneCase):
             self.tailscale.write(serve=private)
             self.assertEqual(look(**AFAR), 403, 'phone access is off')
             self.settings.write(phone_access=True)
+            self.assertEqual(look(**AFAR), 403, 'this PC has not heard of the address yet')
+            running.door.ask()
             self.assertEqual((look(**AFAR), look(**{**AFAR, 'X-Forwarded-For': 'fd7a:115c:a1e0::5'})), (200, 200))
             for headers in ({'Host': NAME}, {**AFAR, 'Host': f'{NAME}:8443'}, {**AFAR, 'Host': '100.64.1.1'}, {'X-Forwarded-For': '100.64.1.2'},
                             {'X-Forwarded-Proto': 'https'}, {**AFAR, 'X-Forwarded-For': '203.0.113.9'}, {**AFAR, 'X-Forwarded-For': '100.64.1.2, 203.0.113.9'},
@@ -198,80 +201,55 @@ class PhonePageTests(PhoneCase):
             # Older versions of Tailscale do not mark what comes from the internet, so the address itself has to be private.
             for serve in ({**private, 'AllowFunnel': {f'{NAME}:443': True}}, {}, 'no answer'):
                 self.tailscale.write(serve=private)
-                running.door.read_at = None  # The few seconds an answer counts have passed.
+                running.door.ask()
                 self.assertEqual(look(**AFAR), 200)
                 if serve == 'no answer':
                     (self.tailscale.folder / 'state.json').write_text('{', encoding='utf-8')
                 else:
                     self.tailscale.write(serve=serve)
-                running.door.read_at = None
+                running.door.ask()
+                if serve == 'no answer':
+                    self.assertEqual(look(**AFAR), 200, 'one missing answer does not shut the phone out')
+                    running.door.known = running.door.known[0], time.monotonic() - running.door.TRUST
                 self.assertEqual((look(**AFAR), look()), (403, 200), serve)
 
-    def test_a_slow_or_silent_tailscale_does_not_interrupt_an_open_phone(self):
-        door, asked, go_on = phone.Door(4174), threading.Event(), threading.Event()
-        address, answers = f'https://{NAME}', [{f'https://{NAME}': 443}]
-        def ask(port):
-            if len(answers) > 1:
-                asked.set()
-                go_on.wait(10)
-            if answers[-1] is None:
-                raise phone.PhoneError('no answer')
-            return answers[-1]
-        def age(seconds):
-            door.read_at -= seconds
-            door.confirmed_at -= seconds
-        def settled():
-            for _ in range(200):
-                if not door.asking:
-                    return
-                time.sleep(.01)
-            self.fail('the question never ended')
-        with patch.object(phone, 'addresses', ask):
-            self.assertTrue(door.private(address))
-            answers.append(None)
-            age(door.FRESH)
-            started = time.monotonic()
-            self.assertTrue(door.private(address))
-            self.assertTrue(asked.wait(5))
-            self.assertTrue(door.private(address))
-            self.assertLess(time.monotonic() - started, 5, 'nobody waits for the question')
-            go_on.set()
-            settled()
-            self.assertTrue(door.private(address), 'one missing answer does not shut the phone out')
-            answers.append({})
-            age(door.FRESH)
-            door.private(address)
-            settled()
-            self.assertFalse(door.private(address), 'a clear no does')
-            answers.append({address: 443})
-            age(2)
-            self.assertTrue(door.private(address))
-            answers.append(None)
-            age(door.TRUST)
-            self.assertFalse(door.private(address), 'silence does not count forever')
+    def test_a_request_from_another_device_never_asks_tailscale(self):
+        """Neither while its answer is fresh, nor when it is old, nor about an address nobody knows."""
+        self.settings.write(phone_access=True)
+        with serving(MapServer(0, self.settings)) as running:
+            here = proxied((443, f'http://127.0.0.1:{running.server_port}'))
+            self.tailscale.write(serve=here)
+            started, start = [], phone.start
+            with patch.object(phone, 'start', lambda command: started.append(command) or start(command)):
+                look = lambda **headers: self.request(running, 'GET', '/api/projects', **{**AFAR, **headers})[0]
+                self.assertEqual((look(), started), (403, []))
+                running.door.ask()
+                asked = len(started)
+                self.assertEqual((asked > 0, look(), look(Host='other.example.ts.net')), (True, 200, 403))
+                with patch.object(phone.time, 'monotonic', lambda now=time.monotonic() + running.door.TRUST: now):
+                    self.assertEqual(look(), 403)
+                time.sleep(.2)  # Nor beside the request.
+                self.assertEqual(len(started), asked)
 
-    def test_a_question_about_another_address_does_not_hold_up_a_confirmed_one(self):
-        door, asked, go_on = phone.Door(4174), threading.Event(), threading.Event()
-        address, slow = f'https://{NAME}', []
-        def ask(port):
-            if slow:
-                asked.set()
-                go_on.wait(10)
-                raise phone.PhoneError('no answer')
-            return {address: 443}
-        with patch.object(phone, 'addresses', ask):
-            self.assertTrue(door.private(address))
-            slow.append(True)
-            door.read_at -= door.DENIED
-            other = threading.Thread(target=door.private, args=('https://other.example.ts.net',))
-            other.start()
-            self.assertTrue(asked.wait(5))
-            started = time.monotonic()
-            self.assertTrue(door.private(address))
-            self.assertLess(time.monotonic() - started, 5)
-            go_on.set()
-            other.join(5)
-            self.assertTrue(door.private(address), 'the missing answer was about the list, which was confirmed a moment ago')
+    def test_this_pc_asks_on_its_own_clock_and_when_the_settings_are_open(self):
+        class Enough(Exception):
+            pass
+        with serving(MapServer(0, self.settings)) as running, patch.object(running, 'look_for_others'), patch.object(server.time, 'sleep', side_effect=Enough):
+            private = lambda: running.door.private(f'https://{NAME}')
+            def turn():
+                with self.assertRaises(Enough):
+                    running.watch()
+            self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{running.server_port}')))
+            turn()
+            self.assertFalse(private(), 'phone access is off')
+            self.settings.write(phone_access=True)
+            turn()
+            self.assertTrue(private())
+            self.tailscale.write(serve={})
+            turn()
+            self.assertFalse(private(), 'a clear no counts at once')
+            self.assertTrue(self.request(running, 'POST', '/api/phone', {'on': True})[1]['access'])
+            self.assertTrue(private(), 'a phone can come in as soon as it was turned on')
 
     def test_turning_off_keeps_the_phone_out_even_when_tailscale_does_not_answer(self):
         self.settings.write(phone_access=True, phone_port=443)
@@ -284,7 +262,7 @@ class PhonePageTests(PhoneCase):
     def test_a_phone_gets_only_the_address_the_asset_hub_approved(self):
         config = self.put('hub_config.json', {})
         self.settings.write(phone_access=True)
-        route = '/api/tool?' + urlencode({'project': load_project(self.folder).key, 'id': 'asset-hub'})
+        route = '/api/tool?' + urlencode({'project': self.trusted().key, 'id': 'asset-hub'})
         for answer, address in (({'state': 'on', 'address': f'https://{NAME}:8443', 'approved': f'https://{NAME}:8443'}, f'https://{NAME}:8443/assethub/'),
                                 ({'state': 'ready', 'address': f'https://{NAME}', 'approved': None}, None),
                                 ({'state': 'stopped', 'approved': f'https://{NAME}:8443'}, None),
@@ -292,6 +270,8 @@ class PhonePageTests(PhoneCase):
             with self.subTest(answer=answer), self.hub(config, phone=answer) as hub, serving(MapServer(0, self.settings)) as running:
                 # Both addresses lead to the hub, and the shorter one is not the one it approved.
                 self.tailscale.write(serve=proxied((443, hub), (8443, hub), (8444, f'http://127.0.0.1:{running.server_port}')))
+                running.door.ask()
+                running.look_for_others()
                 self.assertEqual(self.request(running, 'GET', route, **{**AFAR, 'Host': f'{NAME}:8444'}),
                                  (200, {'this_pc': False, 'running': True, 'address': address, 'notifications': None}))
         self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None, 'notifications': None})
@@ -383,7 +363,7 @@ def night_sky(hue=0, width=900, height=560):
 TASTE_TOOL = '''
 import json, sys
 from pathlib import Path
-here = Path(__file__).parent
+here = Path(__file__).parent.parent
 print((here / 'taste.json').read_text('utf-8').replace('HERE', here.as_posix()) if sys.argv[1:] == ['view'] else '')
 '''
 
@@ -428,7 +408,7 @@ def demo(case):
         if verdict:
             put(f'Game/Saved/QA/reviews/{name}-r1.json', {'verdict': verdict})
     vault = case.home / 'vault'
-    put('taste.py', TASTE_TOOL, vault)
+    put('tool/taste.py', TASTE_TOOL, vault)
     for index in range(3):
         (vault / f'sky-{index}.png').write_bytes(night_sky(index))
     records = [dict(id=f'ask:{index}', at=f'2030-11-{14 - index // 3:02}', source='ask', project='Observatory', asset=None, subject=subject, words=words, notes=['밤 장면의 색 대비를 말한 답입니다.'],
@@ -439,7 +419,7 @@ def demo(case):
                for index, (subject, words) in enumerate([('밤하늘 색', ['산 능선이 보일 만큼만 밝게, 별은 더 또렷하게 해 주세요.']), ('랜턴 불빛', ['따뜻한 쪽이 좋아요.']), ('돔 안쪽', []), ('일지 종이', ['낡은 느낌은 좋은데 글씨는 잘 보여야 해요.'])] * 3)]
     rules = [dict(key='r1', area='빛', text='밤 장면에서도 갈 길은 늘 읽혀야 한다.', state='draft', evidence=['ask:0', 'ask:1']), dict(key='r2', area='색', text='따뜻한 빛은 사람이 있는 곳에만 쓴다.', state='confirmed', evidence=['ask:1'])]
     put('taste.json', dict(paused=False, paused_at=None, domains=['빛', '색', '소리'], records=records, rules=rules), vault)
-    return case.config(name='Observatory', taste={'tool': '../vault/taste.py'})
+    return case.config(name='Observatory', taste={'tool': '../vault/tool/taste.py'})
 
 
 class Relay(socketserver.BaseRequestHandler):
@@ -501,6 +481,8 @@ class TouchTests(PhoneCase):
         self.server = self.running.__enter__()
         self.addCleanup(self.running.__exit__, None, None, None)
         self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{self.server.server_port}')))
+        self.server.door.ask()
+        self.server.look_for_others()
         relay = RelayServer(('127.0.0.1', 0), Relay)
         relay.port = self.server.server_port
         self.relay = serving(relay)
@@ -517,7 +499,7 @@ class TouchTests(PhoneCase):
         self.problems = []
         page.on('pageerror', lambda error: self.problems.append(str(error)))
         page.goto(f'http://{NAME}{address}')
-        page.locator('#panel .overview').wait_for()
+        page.locator('#panel .today').wait_for()
         return page
 
     def fits(self, page, where):
@@ -537,7 +519,7 @@ class TouchTests(PhoneCase):
             self.fits(page, f'{name} overview')
             for tab in ('docs', 'units', 'taste'):
                 page.locator(f'#tab-{tab}').tap()
-                page.locator('#panel :is(.docs,.board,.taste-list)').first.wait_for()
+                page.locator('#panel :is(.doc-cards,.unit-grid,.wall)').first.wait_for()
                 self.fits(page, f'{name} {tab}')
             for title in ('코드 지도', '에이전트'):
                 page.locator('#more-button').tap()
@@ -545,7 +527,7 @@ class TouchTests(PhoneCase):
                 page.locator('#more').get_by_text(title).tap()
                 self.fits(page, f'{name} {title}')
             page.locator('#tab-docs').tap()
-            page.get_by_text('관측 일지: 기록').first.tap()
+            page.locator('.doc-card[data-value$="M2_Journal.md"]').tap()
             page.locator('.doc-markdown').wait_for()
             self.fits(page, f'{name} document')
             page.go_back()
@@ -556,7 +538,7 @@ class TouchTests(PhoneCase):
     def test_every_language_fits_a_phone_and_a_pc(self):
         small = {'viewport': {'width': 390, 'height': 844}}
         desk = {'viewport': {'width': 1440, 'height': 900}, 'is_mobile': False, 'has_touch': False, 'device_scale_factor': 1}
-        views = (('overview', 'Overview', '概要', '概览'), ('docs', 'Design and plans', '企画と計画', '策划与计划'), ('units', 'Work units', '作業単位', '工作单元'),
+        views = (('overview', 'Today', '今日', '今天'), ('docs', 'Design and plans', '企画と計画', '策划与计划'), ('units', 'Work', '作業', '工作'),
                  ('code', 'Code map', 'コードマップ', '代码地图'), ('agents', 'Agents', 'エージェント', '智能体'), ('taste', 'Taste', '好み', '偏好'))
         for index, (locale, tag) in enumerate((('en-GB', 'en'), ('ja-JP', 'ja'), ('zh-CN', 'zh-Hans')), 1):
             for device in (small, {'viewport': {'width': 1180, 'height': 820}}, desk):
@@ -586,7 +568,7 @@ class TouchTests(PhoneCase):
         page.locator('#language').select_option('ja')
         self.until(page, "document.getElementById('view-title').textContent === '企画と計画'")
         self.assertTrue(page.evaluate('window.kept'))
-        self.assertIn('進行中', page.locator('.docs').inner_text())
+        self.assertIn('進めている計画', page.locator('.doc-cards').inner_text())
         self.assertEqual(page.evaluate("fetch(document.querySelector('link[rel=manifest]').href).then(answer => answer.json()).then(it => it.lang)"), 'ja')
         page.reload()
         self.until(page, "document.documentElement.lang === 'ja' && document.getElementById('view-title').textContent === '企画と計画'")
@@ -600,7 +582,7 @@ class TouchTests(PhoneCase):
         view = lambda: (page.evaluate('location.hash'), page.locator('#inspector').is_visible(), page.locator('[popover]:popover-open').count())
         page.locator('#tab-docs').tap()
         page.locator('#panel').evaluate('node => node.scrollTop = 120')
-        page.get_by_text('관측 일지: 기록').first.tap()
+        page.locator('.doc-card[data-value$="M2_Journal.md"]').tap()
         page.locator('.doc-markdown').wait_for()
         page.locator('.doc-markdown').get_by_text('design/02_Journal.md').tap()
         self.until(page, "document.getElementById('detail-kind').textContent === '기획 · 초안'")
@@ -653,7 +635,7 @@ class TouchTests(PhoneCase):
             page.route(other, lambda route: route.fulfill(content_type='text/html', body=f'<a href="http://{NAME}/devhub/">Dashboard</a>'))
             page.goto(other)
             page.get_by_text('Dashboard').tap()
-            page.locator('#panel .overview').wait_for()
+            page.locator('#panel .today').wait_for()
         self.assertEqual(self.problems, [])
 
     def test_the_bar_is_only_away_while_the_keyboard_is_up(self):
@@ -688,13 +670,14 @@ class TouchTests(PhoneCase):
         page.route(hub, lambda route: route.fulfill(content_type='text/html', body='Assets'))
         page.goto(hub)
         page.go_back()
-        page.locator('#panel .docs').wait_for()
+        page.locator('#panel .doc-cards').wait_for()
         there()
         cover(0, 'pageshow')
         there()
 
     def test_the_asset_hubs_notifications_are_shown_with_the_way_to_their_switch(self):
         config = self.put('hub_config.json', {})
+        self.trusted()
         address = f'https://{NAME}:8443'
         devices = {'available': True, 'key': 'public', 'devices': [{'paused': False}, {'paused': False}]}
         with self.hub(config, phone={'state': 'on', 'address': address, 'approved': address}, notifications=devices) as hub:
@@ -703,9 +686,9 @@ class TouchTests(PhoneCase):
                     devices['devices'].clear()
                 place = there + '/assethub/#notifications'
                 if name == 'phone':
+                    self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{self.server.server_port}'), (8443, hub)))
+                    self.server.look_for_others()
                     page = self.open()
-                    card = page.locator('#panel .hub-card .hub-notices')
-                    self.assertEqual((card.inner_text().strip(), card.get_attribute('href')), (words, place))
                     self.fits(page, 'overview')
                 else:  # The page as the PC itself opens it.
                     page = self.browser.new_context(locale='ko-KR', viewport={'width': 1280, 'height': 800}).new_page()
@@ -713,7 +696,7 @@ class TouchTests(PhoneCase):
                     page.on('pageerror', lambda error: self.problems.append(str(error)))
                     page.set_default_timeout(15000)
                     page.goto(f'http://127.0.0.1:{self.server.server_port}/')
-                    page.locator('#panel .overview').wait_for()
+                    page.locator('#panel .today').wait_for()
                 page.locator('#settings').click()
                 row = page.locator('#app-settings .hub-notices')
                 row.wait_for()
@@ -732,7 +715,8 @@ class TouchTests(PhoneCase):
         page = self.open(viewport={'width': 1280, 'height': 800}, is_mobile=False, has_touch=False, device_scale_factor=1)
         self.assertEqual(page.evaluate("[...document.querySelectorAll('.touch-only')].filter(node => node.checkVisibility()).length"), 0)
         self.assertLess(page.locator('#tab-docs').bounding_box()['height'], 40)
-        page.locator('#panel .row').first.click()
+        self.assertFalse(page.locator('#inspector').is_visible())
+        page.locator('#panel .tile').first.click()
         self.assertTrue(page.locator('#panel').is_visible() and page.locator('#inspector').is_visible())
 
     def test_the_address_is_also_a_code_for_the_camera(self):

@@ -8,20 +8,21 @@ input[type=checkbox] {width:22px;height:22px}
 .project-add input,.search input {min-height:42px}
 .icon-button,.icon-link {width:44px;height:44px}
 summary {padding-block:11px}
-:is(.eyebrow,.caption,.chip,.card-note,.loaded-count,#tally,.views .count,.rail-dock h2,.row>time,.row>.side,.row>.key,.data th,.docs .key,.group-toggle small,
-  .inspector-section>h3,.meta-grid dt,.pick-head .mono,.rank .side,.files .mono,.taste-pick small,.taste-fix legend,.flow small,.matrix .unknown,.axis,.stage-foot,.phone-setup,.shortcuts) {font-size:13px}
-.card-head h2,.card-head h3,.lane-head,.group-toggle,.rules .group th,.taste-day {font-size:15px}
-.taste-text>q,.taste-words,.doc-markdown {font-size:15px}
+:is(.eyebrow,.caption,.chip,.loaded-count,#tally,.views .count,.row>time,.row>.side,.row>.key,.data th,.docs .key,.group-toggle small,
+  .inspector-section>h3,.meta-grid dt,.rank .side,.files .mono,.taste-pick small,.taste-fix legend,.now-mark,.page-links,.matrix .unknown,.axis,.stage-foot,.phone-setup,.shortcuts) {font-size:13px}
+.card-head h2,.card-head h3,.group-toggle {font-size:15px}
+:is(.review-card,.tile-words,.doc-card,.unit-words,.flow,.track) b,.wall-words>:first-child,.rule-text {font-size:15px}
+.more-button {min-height:44px}
+.taste-text>q,.taste-words,.doc-markdown {font-size:16px}
 .doc-table table,pre {font-size:14px}
 .chrome-main {height:52px}
 .chrome-sub {flex-wrap:wrap;padding-block:4px}
 .chrome-sub kbd,.shortcuts {display:none}
 .search {border-radius:22px}
 .segmented>button {min-height:42px;padding-inline:12px}
-.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*) {display:inline-flex;align-items:center;min-height:44px}
+.chrome-sub .segmented>button {min-width:44px;min-height:44px}
+.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*,.page-links>*,.page-head>*,.actions>*,.doc-markdown>*) {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .row {min-height:46px}
-.rail-dock button {min-height:44px;padding-inline:8px}
-.flow b {overflow:hidden;text-overflow:ellipsis}
 .pick,.rank {min-height:48px}
 .legend>* {min-height:44px;padding-inline:9px}
 .files {gap:0}
@@ -43,13 +44,12 @@ summary {padding-block:11px}
 @media(min-width:641px) and (max-width:999px) and (min-height:501px) {
   .views {padding:7px 8px}
   .views>button {position:relative;justify-content:center;min-height:48px;padding:0}
-  .views .label,.views .count:not([data-tone]),.rail-dock {display:none}
-  .views .count[data-tone] {position:absolute;top:0;right:0;min-width:0;padding:0 4px;border-radius:8px;background:var(--panel);line-height:1.3}
+  .views .label,.views .count:not([data-tone]) {display:none}
+  .views .count[data-tone] {position:absolute;top:0;right:0;min-width:0;padding:0 5px;line-height:1.3}
   .views .hub-icon {width:21px;height:21px}
   .views h2 {height:1px;margin:6px 4px;overflow:hidden;background:var(--border);color:transparent}
-  .narrow-only {display:grid}
   #connection>span {display:none}
-  .chrome-sub .search {flex-basis:100%}
+  [data-filters]>.filters {order:8;flex:1 0 100%}
 }
 @media(min-width:1000px) and (min-height:501px) {
   :root {--rail:216px;--right:clamp(340px,34vw,520px)}
@@ -63,7 +63,7 @@ summary {padding-block:11px}
 /* Phone */
 @media(max-width:640px),(max-height:500px) {
   .touch-only {display:revert}
-  .brand,#inspector-toggle,#detail-wide,#detail-close,.rail-dock,.panel-divider,.views .label,.views .count:not([data-tone]),[data-more] {display:none}
+  .brand,#inspector-toggle,#detail-wide,#detail-close,#tally,.panel-divider,.views .label,.views .count:not([data-tone]),[data-more] {display:none}
   .chrome-main,.chrome-sub {gap:4px;padding-inline:8px}
   .chrome-main {height:auto;min-height:52px;flex-wrap:wrap}
   .breadcrumb {order:-1;padding:0 4px 0 6px;border:0;background:none;color:var(--text);font-size:19px;font-weight:700}
@@ -74,13 +74,13 @@ summary {padding-block:11px}
   [data-offline] #connection {order:9;flex:1 0 100%;justify-content:center;padding:7px;border-top:1px solid var(--border);white-space:normal;color:var(--danger);font-size:14px}
   [data-offline] #connection>span {display:inline}
   .chrome-sub .search {flex:1 1 0}
-  .chrome-sub>.icon-button {display:inline-grid;border-radius:50%}
-  .chrome-sub>.icon-button[data-on] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
-  .filters {display:none}
-  [data-filters]>.filters {order:8;display:flex;flex-wrap:wrap;gap:6px;flex:1 0 100%;padding-block:4px}
+  .chrome-sub:has(.segmented~.segmented) .search {flex-basis:100%}
+  .segmented~.segmented+.filter-button {margin-left:auto}
+  .filter-button {justify-content:center;width:44px;padding:0;border-radius:50%}
+  .filter-button span {display:none}
+  [data-filters]>.filters {order:8;gap:6px;flex:1 0 100%;padding-block:4px}
   .filters>select {flex:1 1 140px;max-width:none}
   .chrome-sub .chrome-spacer {display:none}
-  #tally {padding:0 6px}
 
   .workspace,.workspace:is([data-right=closed],[data-tool],[data-wide]) {grid-template:minmax(0,1fr) auto / minmax(0,1fr)}
   .center,.tool-host {grid-area:1/1}
@@ -92,18 +92,15 @@ summary {padding-block:11px}
   #more-button {flex:1;min-width:0}
   .views>button[data-more] {display:none}
   .library .hub-icon {width:22px;height:22px}
-  .views .count[data-tone] {position:absolute;top:4px;left:calc(50% + 7px);min-width:18px;margin:0;padding:0 5px;border-radius:9px;background:var(--danger);color:var(--panel);font-size:12px;line-height:18px;text-align:center}
+  .views .count[data-tone] {position:absolute;top:4px;left:calc(50% + 7px);min-width:18px;margin:0;padding:0 5px;border-radius:9px;font-size:12px;line-height:18px;text-align:center}
   [data-typing] .library {display:none}
 
   /* The whole page of a view scrolls as one, so the lists inside it do not. */
   .center {overflow:hidden auto;overscroll-behavior:contain}
   .center>* {flex:none}
-  .center :is(.scroll,.lane-items) {overflow:visible}
+  .center .scroll {overflow:visible}
   .center>.stage {flex:1}
   .center:has(>.stage) {overflow:hidden}
-  .board {display:grid;grid-auto-flow:row;grid-auto-columns:auto;overflow:visible}
-  .lane {display:block}
-  .overview {padding:10px}
   .big-link {min-height:56px}
 
   /* The detail covers the list, which keeps its place underneath. */
@@ -144,7 +141,6 @@ summary {padding-block:11px}
   .doc-table.stacks td:empty {display:none}
   .doc-table.stacks td[data-label]::before {content:attr(data-label);position:absolute;left:0;width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;line-height:23px}
   .doc-table table {min-width:0}
-  .rules :is(table,thead,tbody,tr,td,th) {min-width:0}
 }
 @container center (max-width:800px) {
   .docs .links {display:none}

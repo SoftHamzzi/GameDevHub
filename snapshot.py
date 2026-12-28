@@ -2,14 +2,17 @@
 
 from collections import Counter, defaultdict
 import csv
-from datetime import datetime
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import time
+from urllib.parse import unquote
 
 from hub_i18n import msg
 from project import json_object, text, under
+import trust
 
 PIPELINE = (
     (msg('step_design'), 'designer', msg('step_design_text')),
@@ -45,6 +48,30 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*(["<])([^">]+)[">]', re.M)
 HEADERS = {'.h', '.hh', '.hpp', '.hxx'}
 TRANSLATION_UNITS = {'.c', '.cc', '.cpp', '.cxx'}
 CODE_SUFFIXES = HEADERS | TRANSLATION_UNITS | {'.cs', '.gd', '.gdshader'}
+PICTURE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
+PICTURE_REF = re.compile(r'\]\(<?([^)<>\n]+?\.(?:png|jpe?g|webp|gif))>?(?:\s+"[^"\n]*")?\)|`([^`\n]+?\.(?:png|jpe?g|webp|gif))`', re.I)
+# What a document is about, for the icon of one without a picture. The word that comes first in its title decides.
+SUBJECTS = {
+    'creature': re.compile(r'몬스터|괴물|보스|\b(?:monsters?|creatures?|enem(?:y|ies)|boss(?:es)?)\b', re.I),
+    'sound': re.compile(r'소리|음악|배경음|노래|음성|무전|\b(?:sounds?|music|audio|voice|radio|horns?|songs?)\b', re.I),
+    'vehicle': re.compile(r'차량|자동차|트럭|카트|버스|(?<![가-힣])배(?=[와가는를의 ]|$)|뱃길|\b(?:vehicles?|cars?|trucks?|carts?|boats?|ships?)\b', re.I),
+    'person': re.compile(r'캐릭터|플레이어|애니메이션|동작|로봇|\b(?:characters?|players?|animations?|heroes|robots?)\b', re.I),
+    'money': re.compile(r'지갑|경제|시세|상점|판매|정산|티켓|(?<![가-힣])돈|\b(?:money|wallet|economy|shops?|stores?|prices?|tickets?|sales?)\b', re.I),
+    'home': re.compile(r'가구|기지|로비|숙소|(?<![가-힣])집|\b(?:home|house|base|lobby|furniture|rooms?)\b', re.I),
+    'map': re.compile(r'지도|(?<![가-힣])맵|(?<![가-힣])층|타워|구역|항구|\b(?:maps?|levels?|world|floors?|tower|routes?|harbou?rs?)\b', re.I),
+    'light': re.compile(r'조명|불빛|등대|랜턴|밝기|(?<![가-힣])[빛밤]|\b(?:lights?|lighting|lamps?|lanterns?|night|lighthouses?)\b', re.I),
+    'weapon': re.compile(r'무기|공격|폭탄|수류탄|타격|전투|\b(?:weapons?|combat|attacks?|guns?|bombs?|fight(?:ing)?)\b', re.I),
+    'machine': re.compile(r'자판기|기계|엘리베이터|장치|전선|플러그|레버|\b(?:machines?|elevators?|devices?|wires?|engine)\b', re.I),
+    'screen': re.compile(r'화면|메뉴|단추|버튼|글꼴|\b(?:ui|hud|menus?|screens?|interface|buttons?)\b', re.I),
+    'save': re.compile(r'저장|이어하기|일지|\b(?:saves?|saving|log)\b', re.I),
+    'network': re.compile(r'네트워크|동기화|멀티플레이|협동|접속|\b(?:network(?:ing)?|multiplayer|sync|co-?op|online|steam)\b', re.I),
+    'look': re.compile(r'그림체|화풍|재질|효과|모델|모습|사진|(?<![가-힣])색|\b(?:look|style|art|colou?rs?|materials?|effects?|vfx|photo|models?)\b', re.I),
+    'weather': re.compile(r'날씨|폭풍|\b(?:weather|storms?|rain|snow|fog)\b', re.I),
+    'item': re.compile(r'아이템|물건|카드|가방|상자|\b(?:items?|objects?|cards?|bags?|inventory|crates?)\b', re.I),
+    'tool': re.compile(r'성능|구조|도구|기술|자동화|\b(?:performance|tools?|tech(?:nical)?|refactor(?:ing)?|pipeline|setup)\b', re.I),
+}
+FACT_LINE = re.compile(r'^\s*\**(?:상태|등급|검토|status|tier|review)\**\s*:', re.I)
+DAY = re.compile(r'(?:(\d{4})\s*[-./]\s*)?(\d{1,2})\s*[-./]\s*(\d{1,2})')
 
 
 def plain(value):
@@ -61,6 +88,83 @@ def field(body, key):
         if match:
             return match[1].strip()
     return ''
+
+
+def subject(name):
+    """The name before the colon says it best; the rest of the title helps when that says nothing."""
+    for part in (name.partition(':')[0], name):
+        if found := [(match.start(), kind) for kind, words in SUBJECTS.items() if (match := words.search(part))]:
+            return min(found)[1]
+    return ''
+
+
+def fact_lines(body):
+    """The lines at the top of a document that are its status and other facts, not its text."""
+    return [line for line in body.splitlines()[:12] if FACT_LINE.match(line)]
+
+
+def picture_refs(body):
+    """Pictures a document shows or links, as they are written."""
+    return list(dict.fromkeys(shown or linked for shown, linked in PICTURE_REF.findall(body)))
+
+
+def find_picture(project, document, name):
+    """The file a document means. It may be written from the document, the project, its engine folder or its documents folder."""
+    name = unquote(name).replace('\\', '/').strip()
+    if ':' in name or name.startswith('/') or not name.lower().endswith(PICTURE_SUFFIXES) or any(part.startswith('.') and part != '..' for part in name.removeprefix('./').split('/')):
+        return None
+    root = project.root
+    for folder in dict.fromkeys((PurePosixPath(document).parent.as_posix(), '.', project.engine_dir, project.docs)):
+        try:
+            path = trust.within(root, f'{folder}/{name}')
+            if path and path.is_file() and not any(part.startswith('.') for part in path.relative_to(root).parts):
+                return path
+        except OSError:  # Not a name this system can have.
+            return None
+    return None
+
+
+COVERS = {}
+
+
+def cover(project, document, body):
+    """The first picture of a document that is there, with a stamp that changes when the file does. Its file is looked for
+    when the document changes and once a minute, because a project names thousands of them."""
+    key, words = (project.root, document), hash(body)
+    known = COVERS.get(key)
+    if known is None or known[0] != words or time.monotonic() > known[1]:
+        path, name = next(((path, name) for name in picture_refs(body)[:12] if (path := find_picture(project, document, name))), (None, ''))
+        known = COVERS[key] = words, time.monotonic() + 60, path and dict(name=name, stamp=path.stat().st_mtime_ns)
+    return known[2]
+
+
+def schedule_state(rows, today):
+    """Mark each stretch as past, now or later. A plan rarely writes the year, so the years that put the whole plan nearest to today are used."""
+    def spans(year):
+        before, found = None, []
+        for row in rows:
+            days = []
+            for written, month, day in DAY.findall(row['period'])[:2]:
+                last = days[-1] if days else before
+                try:
+                    at = date(int(written or (last.year if last else year)), int(month), int(day))
+                    if not written and last and at < last:
+                        at = at.replace(year=at.year + 1)
+                except ValueError:
+                    continue
+                days.append(at)
+            found.append((days[0], days[-1]) if days else None)
+            before = days[0] if days else before
+        return found
+
+    def distance(found):
+        dated = [span for span in found if span]
+        first, last = min(span[0] for span in dated), max(span[1] for span in dated)
+        return max((first - today).days, (today - last).days, 0)
+
+    if any(spans(today.year)):
+        for row, span in zip(rows, min(map(spans, (today.year, today.year - 1, today.year + 1)), key=distance)):
+            row['when'] = '' if not span else 'past' if span[1] < today else 'later' if span[0] > today else 'now'
 
 
 def scalar(value):
@@ -153,7 +257,7 @@ def read_agents(project):
     agents = []
     role_dir = root / project.agents
     for path in sorted(role_dir.iterdir()) if role_dir.is_dir() else ():
-        if not path.is_file() or path.resolve() != path:
+        if not trust.is_file(path):
             continue
         if path.suffix == '.toml':
             import tomllib
@@ -320,12 +424,14 @@ def read_docs(project):
             index_rows[name[0]] = (plain(row[1]), plain(row[2]))
     for kind, output in ((project.design, design), (project.plans, plans)):
         for path in sorted((root / kind).glob('*.md')):
-            if path.name.startswith('_') or path.name == 'README.md' or path.resolve() != path:
+            if path.name.startswith('_') or path.name == 'README.md' or not trust.is_file(path):
                 continue
             key = path.relative_to(root).as_posix()
             body = bodies[key] = text(path)
             status = plain(field(body, '상태|status'))
-            record = dict(path=key, title=title(body, path.stem), id=path.stem.split('_')[0], status=status, links=[])
+            name = title(body, path.stem)
+            record = dict(path=key, title=name, id=path.stem.split('_')[0], status=status, links=[],
+                          subject=subject(name), cover=cover(project, key, body))
             if output is design:
                 summary, indexed = index_rows.get(path.name, ('', ''))
                 state = DESIGN_STATE.match(status) or DESIGN_STATE.match(indexed) or DESIGN_STATE.search(indexed) or DESIGN_STATE.search(status)
@@ -368,7 +474,8 @@ def read_docs(project):
         if section == 'milestones' and len(row) >= 3 and re.fullmatch(r'[A-Z]\d+[a-z]*', row[0]):
             milestones.append({'id': row[0], 'title': plain(row[1]), 'acceptance': plain(row[2]), 'source': row[1:3]})
         elif section == 'schedule' and len(row) >= 3 and row[0].casefold() not in ('기간', 'period', 'dates') and not divider(row):
-            schedule.append(dict(period=plain(row[0]), title=plain(row[1]), parallel=plain(row[2]), links=refs(' '.join(row))))
+            schedule.append(dict(period=plain(row[0]), title=plain(row[1]), parallel=plain(row[2]), links=refs(' '.join(row)), when=''))
+    schedule_state(schedule, date.today())
     for item in milestones:
         note_items = notes[item['id']]
         references = refs('\n'.join(item.pop('source') + [note[1] for note in note_items]))
@@ -406,7 +513,7 @@ PARSED = {}
 def parsed(path, parse, *context):
     """Reuse what was read from a file until the file changes. A file that could not be read is tried again."""
     try:
-        info = path.stat()
+        info = os.lstat(path)
     except FileNotFoundError:
         return parse(path)
     stamp = (info.st_mtime_ns, info.st_size, *context)
@@ -430,9 +537,8 @@ def read_code(project):
     modules, files, basename, search = {}, {}, defaultdict(list), []
     for folder in project.code:
         source = root / folder
-        paths = [path for path in sorted(source.rglob('*'))
-                 if path.suffix.lower() in CODE_SUFFIXES and not any(part.startswith('.') for part in path.relative_to(source).parts)
-                 and path.is_file() and path.resolve() == path]
+        paths = sorted(path for path in trust.files(source)
+                       if path.suffix.lower() in CODE_SUFFIXES and not any(part.startswith('.') for part in path.relative_to(source).parts))
         folders = {parts[0] for path in paths if len(parts := path.relative_to(source).parts) > 1}
         # A single game module holds every folder worth mapping, so read one level deeper.
         home = source / next(iter(folders)) if len(folders) == 1 else source
@@ -511,7 +617,9 @@ def read_code(project):
 
 def compiler_fan_in(project, files):
     root = project.root
-    build = root / project.engine_dir / 'Intermediate/Build'
+    build = trust.within(root, f'{project.engine_dir}/Intermediate/Build')
+    if build is None:
+        return Counter(), Counter(), 0, None
     folders = tuple('' if folder == '.' else f'{folder.casefold()}/' for folder in project.code)
     root_prefix = root.as_posix().casefold() + '/'
 
@@ -533,7 +641,9 @@ def compiler_fan_in(project, files):
         return key_of(data.get('Source')), frozenset(key for include in data['Includes'] if (key := key_of(include)).endswith(tuple(HEADERS)))
 
     by_target = defaultdict(list)
-    for dep in build.rglob('*.dep.json'):
+    for dep in trust.files(build):
+        if not dep.name.endswith('.dep.json'):
+            continue
         target = next((p for p in dep.parents if p.name == 'Development'), dep.parent)
         by_target[target].append(dep)
     for directory, dependencies in sorted(by_target.items(), key=lambda item: (-len(item[1]), str(item[0]))):
@@ -645,6 +755,8 @@ def build_unit_catalog(project):
         lines = content.splitlines()
         title = next((m[2].strip() for line in lines if (m := HEADING.match(line)) and m[1] == '#'), path.stem)
         title = clean_md_cell(title)
+        if '<' in title:  # A form to copy, not a plan.
+            continue
         is_aux = '소유목록' in path.stem
         if pkey not in plans or (plans[pkey]['is_aux'] and not is_aux):
             plans[pkey] = dict(plan_id=plan_id, plan_title=title, plan_path=rel, is_aux=is_aux)
@@ -684,6 +796,19 @@ def build_unit_catalog(project):
                 if ukey and (pkey, ukey) not in details:
                     details[(pkey, ukey)] = clean_md_cell(match[2])
     return dict(plans=plans, entries=entries, wildcards=wildcards, details=details)
+
+
+def work_name(text):
+    """What a plan's row says a unit does, in a few words. Empty when the row only points at numbered rules."""
+    if re.match(r'[A-Z]{1,3}\d+[a-z]?\s*(?:[~–-]|에서|부터|to\b)\s*[A-Z]{0,3}\d', text):
+        return ''
+    text = re.sub(r'\s*\([^()]*\)', '', text)
+    text = re.sub(r'(?<=, )[A-Z]{1,3}\d+[a-z]? |(?<=\w)(?: [A-Z]{1,4}-?\d[\w~–-]*)+(?=,|$)', '', text)
+    text = re.sub(r'^[^:]{0,12}\b[A-Z]{1,3}\d+[a-z]?(?:\s*,\s*[A-Z]{1,3}\d+[a-z]?)*\s*:\s*', '', text)
+    text = re.sub(r'^(?:[A-Z]{1,3}\d+[a-z]?[\s,·]+)+', '', text)
+    text = re.split(r'(?<=\w)\.\s', text)[0].rstrip('. ')
+    head = text.partition(':')[0].strip()
+    return head if len(head) >= 4 else text
 
 
 def path_scope(project, owned, claims):
@@ -727,26 +852,27 @@ def describe_unit(project, name, note, owned, claims, lane, has_checks, build_st
     if plan:
         pkey = plan_id.casefold()
         ukey = norm_unit_key(token)
-        entry = catalog['entries'].get((pkey, ukey))
+        entry = catalog['entries'].get((pkey, ukey)) or catalog['entries'].get((pkey, norm_unit_key(name)))
         if not entry and ukey:
             for (ek_plan, ek_unit), val in sorted(catalog['entries'].items(), key=lambda kv: len(kv[0][1]), reverse=True):
                 if ek_plan == pkey and ek_unit and ukey.startswith(ek_unit):
                     entry = val
                     break
         if entry:
-            title = entry['title']
+            title = work_name(entry['title'])
+            detail = entry['title']
             if entry.get('plan_path'):
                 plan_path = entry['plan_path']
-        detail = catalog['details'].get((pkey, ukey), '')
+        detail = catalog['details'].get((pkey, ukey), '') or detail
         if not detail and ukey:
             group = re.match(r'^([a-z]+\d*)', ukey)
             if group and (pkey, group[1]) in catalog['wildcards']:
                 wc = catalog['wildcards'][(pkey, group[1])]
                 detail = wc['detail']
                 if not title:
-                    title = wc['title']
+                    title = work_name(wc['title'])
     scope = path_scope(project, owned, claims)
-    title = title or scope or plan_title or msg('work_unit')
+    title = title or plan_title or note or scope or msg('work_unit')
     stage = {
         'landed': msg('stage_landed_building') if build_status == 'open' else msg('stage_landed'),
         'pass': msg('stage_passed'),
@@ -758,8 +884,6 @@ def describe_unit(project, name, note, owned, claims, lane, has_checks, build_st
         summary.append(msg('unit_of_plan', plan=plan_title))
     if detail and detail != title:
         summary.append(detail)
-    elif title != scope:
-        summary.append(msg('unit_main', title=title))
     if scope:
         summary.append(msg('unit_range', scope=scope))
     return dict(plan_id=plan_id, plan_title=plan_title, plan_path=plan_path,
@@ -769,7 +893,7 @@ def describe_unit(project, name, note, owned, claims, lane, has_checks, build_st
 def snapshot(project):
     hub = [dict(id='asset-hub', name=msg('asset_hub'))] if project.asset_hub else []
     return dict(schema=2, project=project.name, engine=project.engine,
-                generated_at=datetime.now().astimezone().isoformat(timespec='seconds'),
+                generated_at=datetime.now().astimezone().isoformat(timespec='seconds'), asks=project.asks,
                 taste=project.taste is not None,
                 tools=hub + [dict(id=f'tool-{index}', name=tool['name']) for index, tool in enumerate(project.tools)],
                 agents=read_agents(project), design_plan=read_docs(project), code_arch=read_code(project), live_units=read_units(project))

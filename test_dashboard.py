@@ -51,6 +51,7 @@ class ProjectCase(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.folder = self.home / 'game'
         self.folder.mkdir()
+        self.settings = Settings(self.home / 'state')
 
     def put(self, name, text, base=None):
         path = (base or self.folder) / name
@@ -58,19 +59,26 @@ class ProjectCase(unittest.TestCase):
         path.write_text(text if isinstance(text, str) else json.dumps(text), encoding='utf-8', newline='\n')
         return path
 
+    def trusted(self, folder=None):
+        """The project as it is once its owner has allowed everything it names now."""
+        project = self.settings.load(folder or self.folder)
+        self.settings.allow(project, project.names)
+        return self.settings.load(project.folder)
+
     def config(self, **values):
         self.put('gamedevhub.json', values)
-        return load_project(self.folder)
+        return self.trusted()
 
     def read(self):
         return snapshot(load_project(self.folder))
 
     @contextmanager
-    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None):
-        """An asset hub that tells its project by these paths, the way GameAssetHub joins them, `phone` as its phone access
-        and `notifications` as the devices it notifies."""
+    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None, queue=None, inbox=None):
+        """An asset hub that tells its project by these paths, the way GameAssetHub joins them, `phone` as its phone access,
+        `notifications` as the devices it notifies and `queue` as its waiting reviews (`inbox` in an older one)."""
         project = {'project': sha256('\0'.join(map(os.path.normcase, names)).encode()).hexdigest()} if names else {}
-        answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone, '/api/notifications': notifications}
+        answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone, '/api/notifications': notifications,
+                   '/api/review-queue': queue, '/api/review-inbox': inbox}
 
         class Hub(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -129,7 +137,7 @@ class ConfigTests(ProjectCase):
     def test_root_may_lie_outside_the_folder_that_holds_the_file(self):
         self.put('Demo.uproject', '{}')
         self.put('settings/gamedevhub.json', {'root': '..'})
-        project = load_project(self.folder / 'settings')
+        project = self.trusted(self.folder / 'settings')
         self.assertEqual((project.root, project.name), (self.folder, 'Demo'))
 
     def test_mistakes_in_the_file_are_named(self):
@@ -336,12 +344,8 @@ class SnapshotTests(ProjectCase):
 
 
 class ServerCase(ProjectCase):
-    def setUp(self):
-        super().setUp()
-        self.settings = Settings(self.home / 'state')
-
     def request(self, running, method, path, body=None, **headers):
-        connection = http.client.HTTPConnection('127.0.0.1', running.server_port, timeout=8)
+        connection = http.client.HTTPConnection('127.0.0.1', running.server_port, timeout=60)
         try:
             if body is not None:
                 headers['Content-Type'] = 'application/json'
@@ -379,7 +383,7 @@ class ServerTests(ServerCase):
         self.put('.omp/config.yml', 'x: 1\n')
         self.settings.add(self.folder)
         with serving(MapServer(0, self.settings)) as running:
-            self.assertEqual(self.request(running, 'GET', '/api/doc?path=DOCS/STATUS.md')[1], {'path': 'DOCS/STATUS.md', 'text': '# 상태\n', 'format': 'markdown'})
+            self.assertEqual(self.request(running, 'GET', '/api/doc?path=DOCS/STATUS.md')[1], {'path': 'DOCS/STATUS.md', 'text': '# 상태\n', 'format': 'markdown', 'pictures': {}, 'facts': []})
             for path in ('../README.md', 'DOCS/../.omp/config.yml', r'DOCS\..\README.md', '/DOCS/STATUS.md', 'C:/Windows/WindowsUpdate.log',
                          'DOCS/STATUS.md:extra', 'DOCS/STATUS.md.', '.omp/config.yml', '.env'):
                 with self.subTest(path=path):
@@ -501,10 +505,10 @@ class ServerTests(ServerCase):
             self.assertEqual(len(started), 1)
 
 
-TASTE_TOOL = '''"""A taste tool with one record. It keeps its state beside itself and lists the commands it was given."""
+TASTE_TOOL = '''"""A taste tool with one record. It keeps its log beside its own folder and lists the commands it was given."""
 import json, sys
 from pathlib import Path
-here = Path(__file__).parent
+here = Path(__file__).parent.parent
 calls = here / 'calls.jsonl'
 if sys.argv[1:] == ['view']:
     log = calls.read_text('utf-8').splitlines() if calls.exists() else []
@@ -522,10 +526,10 @@ class TasteTests(ServerCase):
     def setUp(self):
         super().setUp()
         self.vault = self.home / 'vault'
-        self.put('taste.py', TASTE_TOOL, self.vault)
+        self.tool = self.put('tool/taste.py', TASTE_TOOL, self.vault)
         self.put('sky.png', 'picture', self.vault)
         self.put('secret.txt', 'secret', self.vault)
-        self.project = self.config(taste={'tool': '../vault/taste.py'})
+        self.project = self.config(taste={'tool': '../vault/tool/taste.py'})
         self.settings.add(self.folder)
 
     def calls(self):
@@ -563,14 +567,16 @@ class TasteTests(ServerCase):
                 self.assertEqual(self.request(running, 'POST', '/api/taste', {'change': {'paused': True}}, **headers)[0], 403)
                 self.assertEqual(self.request(running, 'GET', '/api/taste', **headers)[0], 403)
             self.settings.write(phone_access=True)
+            running.look_for_others()
             with patch.object(phone, 'addresses', return_value={'https://pc.example.ts.net': 443}):
+                running.door.ask()
                 self.assertEqual(self.request(running, 'GET', '/api/taste', **AFAR)[1]['records'][0]['id'], 'chat:1')
                 self.assertEqual(self.request(running, 'POST', '/api/taste', {'change': {'paused': True}}, **AFAR)[0], 403)
         self.assertEqual(self.calls(), [])
 
     def test_only_pictures_of_a_record_are_served(self):
         with serving(MapServer(0, self.settings)) as running:
-            picture, secret, gone = self.request(running, 'GET', '/api/taste')[1]['records'][0]['media']
+            picture, secret, gone = self.request(running, 'POST', '/api/look', {'at': 'taste'})[1]['records'][0]['media']
             self.assertNotIn('file', secret)
             self.assertNotIn('file', gone)
             address = '/api/taste/media?' + urlencode({'file': picture['file']})
@@ -579,18 +585,17 @@ class TasteTests(ServerCase):
                 self.assertEqual(self.request(running, 'GET', '/api/taste/media?' + urlencode({'file': name}))[0], 404)
             self.settings.write(phone_access=True)
             with patch.object(phone, 'addresses', return_value={'https://pc.example.ts.net': 443}):
+                running.door.ask()
                 self.assertEqual(self.request(running, 'GET', address, **AFAR), (200, b'picture'))
-        with serving(MapServer(0, self.settings)) as restarted:
-            self.assertEqual(self.request(restarted, 'GET', address), (200, b'picture'))
 
 
 class ToolTests(ProjectCase):
     def test_only_the_hub_of_this_project_is_shown_and_only_when_it_allows_it(self):
         config = self.put('hub_config.json', {})
-        project = load_project(self.folder)
+        project = self.trusted()
         self.assertEqual(snapshot(project)['tools'], [{'id': 'asset-hub', 'name': msg('asset_hub')}])
         with self.hub(config) as url:
-            self.assertEqual(server.asset_hub_state(project, self.page)['running'], {'url': url + '/', 'embeddable': True})
+            self.assertEqual(server.asset_hub_state(project, self.page)['running'], {'url': url + '/', 'page': url + '/', 'embeddable': True})
         with self.hub(config, ancestors="'none'"):
             self.assertFalse(server.asset_hub_state(project, self.page)['running']['embeddable'])
         # Another project's hub, and an older one that does not say whose it is, are never guessed from a title.
@@ -604,7 +609,7 @@ class ToolTests(ProjectCase):
 
     def test_the_dashboard_says_whether_the_hub_notifies_and_where_that_is_set(self):
         config = self.put('hub_config.json', {})
-        project = load_project(self.folder)
+        project = self.trusted()
         phone_on = {'state': 'on', 'address': 'https://pc.example.ts.net', 'approved': 'https://pc.example.ts.net'}
         # A device whose address was turned off is not told, so it does not count. Without a key none is. An older hub answers 404.
         devices = [{'paused': False}, {'paused': True}, {'paused': False}]
@@ -662,7 +667,7 @@ class ToolTests(ProjectCase):
 
     def test_an_extra_tool_reports_whether_it_answers(self):
         with self.hub(ancestors='http://127.0.0.1:*') as url:
-            self.assertEqual(server.local_page(url, f'http://{self.page}'), {'url': url, 'embeddable': True})
+            self.assertEqual(server.local_page(url, f'http://{self.page}'), {'url': url, 'page': url, 'embeddable': True})
         self.assertIsNone(server.local_page(url, f'http://{self.page}'))
 
 

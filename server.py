@@ -12,14 +12,15 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import webbrowser
 
 try:
@@ -29,9 +30,12 @@ except ImportError:  # Optional: without it phones get the original picture file
 
 sys.dont_write_bytecode = True
 from hub_i18n import LOCALES, Told, msg, say, supported, table
+import kit
 import phone
-from project import ConfigError, Settings, load_project, project_key
-from snapshot import CODE_SUFFIXES, snapshot
+from project import VALUES, ConfigError, Settings, json_object, project_key
+import reviews
+from snapshot import CODE_SUFFIXES, fact_lines, find_picture, picture_refs, snapshot
+import trust
 
 LOOPBACK = '127.0.0.1'
 PORT = 4174
@@ -41,7 +45,7 @@ MAX_DOC = 2 * 1024 * 1024
 APP_ID = 'gamedevhub'
 # Tells a server started from an older copy or another folder apart from this one.
 BUILD = sha256(b'\0'.join([str(HERE).encode('utf-8', 'surrogatepass'),
-                           *((HERE / name).read_bytes() for name in ('hub_i18n.py', 'phone.py', 'project.py', 'snapshot.py', 'server.py'))])).hexdigest()[:16]
+                           *(path.read_bytes() for path in sorted(HERE.glob('*.py')) if not path.name.startswith('test_'))])).hexdigest()[:16]
 ASSET_PORTS = range(8765, 8773)  # GameAssetHub starts at 8765 and moves up when a port is taken.
 HUB_APP_PATH = '/assethub/'  # Where its installed app lives.
 MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
@@ -50,15 +54,21 @@ MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 APP_PATH = '/devhub/'
 ASSETS = {APP_PATH: ('index.html', 'text/html'), '/app.css': ('app.css', 'text/css'),
           '/touch.css': ('touch.css', 'text/css'), '/app.js': ('app.js', 'text/javascript'), '/i18n.js': ('i18n.js', 'text/javascript'),
-          '/gestures.js': ('gestures.js', 'text/javascript'), '/qr.js': ('qr.js', 'text/javascript'), '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
+          '/words.js': ('words.js', 'text/javascript'),
+          '/gestures.js': ('gestures.js', 'text/javascript'), '/qr.js': ('qr.js', 'text/javascript'),
+          '/setup.js': ('setup.js', 'text/javascript'), '/setup.css': ('setup.css', 'text/css'), '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
           **{f'/locales/{language}.json': (f'locales/{language}.json', 'application/json') for language in LOCALES},
           **{f'/{name}.png': (f'{name}.png', 'image/png') for name in ('icon-192', 'icon-512', 'icon-maskable', 'apple-touch-icon')}}
 OFFLINE_WORDS = ('title', 'text', 'step_pc', 'step_hub', 'step_tailscale', 'running_title', 'running_text', 'off_title', 'off_text', 'again')
-PICTURE_WIDTHS = ('320', '1440')
+PICTURE_WIDTHS = ('320', '640', '1440')
 THIS_PC = (LOOPBACK, 'localhost')
 MAX_BODY = 16384
 MAX_REQUESTS = 64  # At once. A browser opens about six connections for each page.
 PATIENCE = 20  # Seconds for a whole request to arrive, and for each piece of the answer to be taken.
+WATCH, WATCH_TASTE = 30, 300  # Seconds between two looks at the projects' tools for the owner's other devices.
+NO_REVIEWS = {'running': False, 'items': []}
+# A project's program runs from its approved files. Prepared code that lies beside them is not used, and none is written.
+CLEAN = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPYCACHEPREFIX': str(HERE / '__pycache__/projects')}
 BACKGROUND = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL,
               **({'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
                  if sys.platform == 'win32' else {'start_new_session': True})}
@@ -85,8 +95,8 @@ def resolve_doc(project, value):
             or any(not part or part.endswith((' ', '.')) or part in ('.', '..') for part in value.split('/'))):
         raise PermissionError
     relative = PurePosixPath(value)
-    path = project.root.joinpath(*relative.parts).resolve()
-    if (not allowed_path(relative, project) or not path.is_relative_to(project.root)
+    path = trust.within(project.root, value)
+    if (path is None or not allowed_path(relative, project)
             or not allowed_path(PurePosixPath(path.relative_to(project.root).as_posix()), project)):
         raise PermissionError
     if not path.is_file():
@@ -170,6 +180,7 @@ class Incoming(io.RawIOBase):
 class MapServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = sys.platform != 'win32'  # On Windows it would let two servers share one port.
+    request_queue_size = 64  # A page of covers asks for many pictures at once; the default of 5 turns some away.
 
     def __init__(self, port=PORT, settings=None):
         self.settings = settings or Settings()
@@ -180,13 +191,20 @@ class MapServer(ThreadingHTTPServer):
         self.picture_lock = threading.Lock()
         self.scans = {}
         self.cache = {}
+        self.known = {}  # The last answers about the projects' tools, for the devices that only get to see them.
+        self.hub_versions = {}
         self.taste_media = {}
+        self.review_files = {}
+        self.review_models = {}
         self.pictures = {}
         self.scanning = threading.BoundedSemaphore(2)
         self.decoding = threading.BoundedSemaphore(2)
         self.room = threading.BoundedSemaphore(MAX_REQUESTS)
         super().__init__((LOOPBACK, port), MapHandler)
         self.door = phone.Door(self.server_port)
+        self.kit = kit.Setup(self.settings.path.parent)
+        self.run = secrets.token_hex(8)  # A page that waits for the updated dashboard sees by this that it is another one.
+        self.again = False  # Start once more after stopping: this copy has been updated.
 
     def process_request(self, request, client_address):
         if not self.room.acquire(blocking=False):
@@ -246,8 +264,84 @@ class MapServer(ThreadingHTTPServer):
                 made.set_exception(error)
         return made.result()
 
+    def look(self, project, at, host=None):
+        """Ask a tool of the project how it is, and keep the answer. `host` is how this PC's own page is addressed; other devices see less."""
+        if at == 'taste':
+            answer = self.taste_view(project)
+        elif at == 'reviews':
+            answer = self.review_view(project, host is None)
+        elif at == 'asset-hub':
+            answer = asset_hub_state(project, host) if host else asset_hub_from_afar(running_asset_hub(project))
+        else:
+            url = project.tools[int(at.removeprefix('tool-'))]['url']
+            running = local_page(url, f'http://{host or LOOPBACK}')
+            answer = {'this_pc': True, 'url': url, 'running': running} if host else tool_from_afar(url if running else None)
+        self.known[project.key, at, host is not None] = answer
+        return answer
+
+    def watch(self):
+        """While phone access is on, ask Tailscale and the tools for the other devices. Their own requests reach no tool and start nothing."""
+        turn = 0
+        while True:
+            if self.settings.read()['phone_access']:
+                self.door.ask()
+                self.look_for_others(turn * WATCH % WATCH_TASTE == 0)
+                turn += 1
+            time.sleep(WATCH)
+
+    def look_for_others(self, taste=True):
+        for folder in self.settings.read()['projects']:
+            try:
+                project = self.settings.load(folder)
+            except (Told, OSError):
+                continue
+            for at in places_of(project):
+                if at == 'taste' and not taste:
+                    continue
+                try:
+                    self.look(project, at)
+                    if at == 'reviews':
+                        for name, source in self.review_files.get(project.key, {}).items():
+                            if isinstance(source, str):
+                                self.review_model(name, source)
+                except (Told, OSError, ValueError, LookupError, TypeError, AttributeError):
+                    self.known.pop((project.key, at, False), None)
+
+    def review_model(self, name, source):
+        """The asset hub's own picture of a model, or None. It is asked for once."""
+        if name not in self.review_models:
+            with fetch(source, timeout=10) as response:
+                if (kind := response.headers.get_content_type()) not in MEDIA_TYPES.values():
+                    return None
+                self.review_models[name] = response.read(), kind
+                if len(self.review_models) > 200:
+                    del self.review_models[next(iter(self.review_models))]
+        return self.review_models[name]
+
+    def change_setup(self, project, change):
+        """One request of the Setup page. A project that is not trusted gets nothing but the question."""
+        if isinstance(change, dict) and change.get('do') == 'trust':
+            if change.keys() != {'do', 'seen'}:
+                raise ValueError
+            if change['seen'] != question(project)['id']:
+                raise trust.TrustError(msg('setup.stale'))
+            with self.settings_lock:
+                self.settings.allow(project, project.names)
+            return {}
+        done = self.kit.change(project, change)
+        if change['do'] == 'check' and project.asset_hub:
+            self.hub_versions[project.key] = asset_hub_version(running_asset_hub(project))
+        elif change['do'] in ('apply', 'undo') and change.get('tool', 'kit') == 'kit':
+            # The person pressed the button that wrote these two. A program is never allowed this way.
+            with self.settings_lock:
+                project = self.settings.load(project.folder)
+                self.settings.allow(project, {str(project.root / name) for name in ('hub_config.json', VALUES)})
+        return done
+
     def phone_state(self):
         settings = self.settings.read()
+        if settings['phone_access']:
+            self.door.ask()
         return {**phone.look(self.server_port, settings['phone_port']), 'access': settings['phone_access']}
 
     def set_phone(self, on):
@@ -273,8 +367,8 @@ class MapServer(ThreadingHTTPServer):
             items = [item for record in view['records'] for item in record['media']]
             files = {}
             for item in items:
-                path = Path(item['path'])
-                if path.suffix.lower() in MEDIA_TYPES and path.is_file():
+                path = trust.there_now(project.root, item['path'], outside=True)
+                if path and path.suffix.lower() in MEDIA_TYPES:
                     item['file'] = sha256(f'{path}|{path.stat().st_mtime_ns}'.encode('utf-8', 'surrogatepass')).hexdigest()[:24]
                     files[item['file']] = path
         except (ValueError, KeyError, TypeError) as error:
@@ -282,12 +376,21 @@ class MapServer(ThreadingHTTPServer):
         self.taste_media[project.key] = files
         return view
 
+    def review_view(self, project, afar):
+        """What waits for a choice in the asset hub. Another device gets it only while the hub itself lets that device in."""
+        url = running_asset_hub(project)
+        if not url or afar and not asset_hub_from_afar(url)['address']:
+            return NO_REVIEWS
+        items, files = reviews.cards(project.root, url, reviews.waiting(url, fetch))
+        self.review_files[project.key] = files
+        return dict(running=True, items=items)
+
     def project_list(self):
         rows = []
         for folder in self.settings.read()['projects']:
             row = dict(key=project_key(folder), path=folder, name=Path(folder).name)
             try:
-                row['name'] = load_project(folder).name
+                row['name'] = self.settings.load(folder).name
             except (ConfigError, OSError) as error:
                 row['error'] = problem(error)
             rows.append(row)
@@ -361,7 +464,7 @@ class MapHandler(BaseHTTPRequestHandler):
             self.reject(HTTPStatus.NOT_FOUND, msg('project_not_listed'))
             return None
         try:
-            return load_project(folder)
+            return self.server.settings.load(folder)
         except ConfigError as error:
             self.reject(HTTPStatus.UNPROCESSABLE_ENTITY, error.message)
         except OSError:
@@ -405,22 +508,31 @@ class MapHandler(BaseHTTPRequestHandler):
         elif route == '/sw.js':
             self.send_body(service_worker(), 'text/javascript')
         elif route == '/api/health':
-            self.reply({'app': APP_ID, 'build': BUILD, 'page': page_version()})
+            self.reply({'app': APP_ID, 'build': BUILD, 'page': page_version(), 'run': self.server.run})
         elif route == '/api/projects':
             self.projects()
         elif route == '/api/phone':
-            self.reply({'this_pc': True, **self.server.phone_state()} if self.on_this_pc else {'this_pc': False})
-        elif route not in ('/api/snapshot', '/api/tool', '/api/doc', '/api/taste', '/api/taste/media'):
+            self.reply({'this_pc': self.on_this_pc})
+        elif route not in ('/api/snapshot', '/api/tool', '/api/doc', '/api/doc/picture', '/api/taste', '/api/taste/media',
+                           '/api/reviews', '/api/reviews/picture', '/api/setup'):
             self.reject(HTTPStatus.NOT_FOUND, msg('address_unknown'))
         elif project := self.project(params):
             if route == '/api/snapshot':
                 self.map_data(project, since=params.get('since', [None])[0])
             elif route == '/api/tool':
-                self.tool(project, params.get('id', [''])[0])
+                self.last_look(project, params.get('id', [''])[0])
             elif route == '/api/taste':
-                self.taste(project)
+                self.last_look(project, 'taste')
             elif route == '/api/taste/media':
                 self.taste_file(project, params.get('file', [''])[0], params.get('width', [''])[0])
+            elif route == '/api/setup':
+                self.setup_view(project)
+            elif route == '/api/reviews':
+                self.last_look(project, 'reviews')
+            elif route == '/api/reviews/picture':
+                self.review_picture(project, params.get('file', [''])[0], params.get('width', [''])[0])
+            elif route == '/api/doc/picture':
+                self.doc_picture(project, params.get('path', [None])[0], params.get('name', [''])[0], params.get('width', [''])[0])
             else:
                 self.preview(project, params.get('path', []))
 
@@ -449,9 +561,15 @@ class MapHandler(BaseHTTPRequestHandler):
         elif route == '/api/asset-hub/start':
             if project := self.project(params):
                 self.start_hub(project)
+        elif route == '/api/look':
+            if (project := self.project(params)) and (body := self.body('at')):
+                self.look(project, body['at'])
         elif route == '/api/taste':
             if (project := self.project(params)) and (body := self.body('change')):
                 self.taste(project, body['change'])
+        elif route == '/api/setup':
+            if (project := self.project(params)) and (body := self.body('change')):
+                self.setup_view(project, body['change'])
         elif route == '/api/projects/add':
             if body := self.body('path'):
                 self.add_project(body['path'])
@@ -462,7 +580,7 @@ class MapHandler(BaseHTTPRequestHandler):
                 self.projects()
         elif route == '/api/phone':
             if body := self.body('on'):
-                self.set_phone(body['on'] is True)
+                self.set_phone(body['on'])
         elif route == '/api/quit':
             self.reply({'ok': True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -486,8 +604,10 @@ class MapHandler(BaseHTTPRequestHandler):
         self.reply(dict(projects=self.server.project_list(), this_pc=self.on_this_pc))
 
     def set_phone(self, on):
+        """Turn phone access on or off. None only asks how it is."""
         try:
-            self.server.set_phone(on)
+            if on is not None:
+                self.server.set_phone(on is True)
         except phone.PhoneError as error:
             self.reply({'this_pc': True, **self.server.phone_state(), 'problem': error.message, 'allow': error.link})
         except OSError as error:
@@ -521,18 +641,94 @@ class MapHandler(BaseHTTPRequestHandler):
         if len(data) > MAX_DOC:
             self.reject(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, msg('file_too_large'))
         else:
-            self.reply(dict(path=values[0], text=data.decode('utf-8-sig', errors='replace'),
-                            format='markdown' if path.suffix.lower() == '.md' else 'code'))
+            body, markdown = data.decode('utf-8-sig', errors='replace'), path.suffix.lower() == '.md'
+            pictures = {name: found.stat().st_mtime_ns for name in picture_refs(body) if (found := find_picture(project, values[0], name))} if markdown else {}
+            self.reply(dict(path=values[0], text=body, format='markdown' if markdown else 'code', pictures=pictures, facts=fact_lines(body) if markdown else []))
 
-    def tool(self, project, name):
-        if name == 'asset-hub' and project.asset_hub:
-            self.reply(asset_hub_state(project, self.headers['Host']) if self.on_this_pc else asset_hub_from_afar(running_asset_hub(project)))
-        elif (match := re.fullmatch(r'tool-(\d{1,3})', name)) and int(match[1]) < len(project.tools):
-            url = project.tools[int(match[1])]['url']
-            running = local_page(url, f"http://{self.headers['Host']}")
-            self.reply({'this_pc': True, 'url': url, 'running': running} if self.on_this_pc else tool_from_afar(url if running else None))
+    def send_media(self, project, name, width, missing='file_unreadable', outside=False):
+        """The one way out for a picture or sound. It was looked up earlier, so where it leads now is checked before it is opened.
+        Its address changes with the file, so a kept copy is never an old one."""
+        try:
+            if not (path := trust.there_now(project.root, name, outside)):
+                raise FileNotFoundError
+            content_type = MEDIA_TYPES[path.suffix.lower()]
+            small = self.server.picture(path, int(width)) if width in PICTURE_WIDTHS and content_type.startswith('image/') else None
+            data, content_type = small or (path.read_bytes(), content_type)
+        except OSError:
+            self.reject(HTTPStatus.NOT_FOUND, msg(missing))
         else:
-            self.reject(HTTPStatus.NOT_FOUND, msg('tool_not_listed'))
+            self.send_body(data, content_type, cache='private, max-age=86400')
+
+    def doc_picture(self, project, document, name, width):
+        """Only a picture that this document itself shows or links."""
+        path = self.doc(project, document)
+        if path is None:
+            return
+        try:
+            named = path.suffix.lower() == '.md' and path.stat().st_size <= MAX_DOC and name in picture_refs(path.read_text(encoding='utf-8-sig', errors='replace'))
+        except OSError:
+            named = False
+        if named and (picture := find_picture(project, document, name)):
+            self.send_media(project, picture, width)
+        else:
+            self.reject(HTTPStatus.NOT_FOUND, msg('file_not_found'))
+
+    def last_look(self, project, at):
+        """What this PC saw last. Asking for it starts no program and reaches no tool."""
+        if at not in places_of(project):
+            self.not_there(at)
+        elif found := self.server.known.get((project.key, at, self.on_this_pc and at != 'taste')):
+            self.reply(found)
+        elif at == 'taste':
+            self.reject(HTTPStatus.SERVICE_UNAVAILABLE, msg('taste_not_read'))
+        else:
+            self.reply(NO_REVIEWS if at == 'reviews' else dict(this_pc=self.on_this_pc, running=None if self.on_this_pc else False, address=None))
+
+    def not_there(self, at):
+        if at == 'reviews':
+            self.reply(NO_REVIEWS)
+        else:
+            self.reject(HTTPStatus.NOT_FOUND, msg('taste_not_set' if at == 'taste' else 'tool_not_listed'))
+
+    def look(self, project, at):
+        if at not in places_of(project):
+            self.not_there(at)
+        elif at == 'taste':
+            self.taste(project)
+        else:
+            try:
+                self.reply(self.server.look(project, at, self.headers['Host']))
+            except (OSError, ValueError, LookupError, TypeError, AttributeError):  # A hub of another version, or one that stopped meanwhile.
+                self.reply(NO_REVIEWS)
+
+    def review_picture(self, project, name, width):
+        source = self.server.review_files.get(project.key, {}).get(name) if project.asset_hub else None
+        if isinstance(source, Path):
+            return self.send_media(project, source, width)
+        try:
+            if source and (made := self.server.review_model(name, source) if self.on_this_pc else self.server.review_models.get(name)):
+                return self.send_body(*made, cache='private, max-age=86400')
+        except (OSError, ValueError):
+            pass  # The hub has no picture of this model yet.
+        self.reject(HTTPStatus.NOT_FOUND, msg('file_not_found'))
+
+    def setup_view(self, project, *changes):
+        """What is installed and what is new. Only this PC gets here with a change."""
+        try:
+            done = [self.server.change_setup(project, change) for change in changes]
+            project = self.server.settings.load(project.folder)  # A change can have written its settings.
+            view = self.server.kit.view(project, self.server.hub_versions.get(project.key))
+            asked = dict(settled=project.settled, **question(project))
+        except (Told, OSError) as error:
+            self.reject(HTTPStatus.BAD_GATEWAY, problem(error))
+        except ValueError:
+            self.reject(HTTPStatus.BAD_REQUEST, msg('bad_request'))
+        else:
+            restart = bool(done) and done[0].get('updated') == 'hub'
+            self.server.again |= restart
+            self.reply(dict(this_pc=self.on_this_pc, trust=asked, **view, **(done[0] if done else {})))
+            if restart:
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def taste(self, project, *changes):
         if project.taste is None:
@@ -541,7 +737,7 @@ class MapHandler(BaseHTTPRequestHandler):
             try:
                 for change in changes:
                     run_taste(project, *taste_arguments(change))
-                view = self.server.taste_view(project)
+                view = self.server.look(project, 'taste')
             except ValueError:
                 self.reject(HTTPStatus.BAD_REQUEST, msg('bad_request'))
             except (ToolError, OSError) as error:
@@ -550,24 +746,15 @@ class MapHandler(BaseHTTPRequestHandler):
                 self.reply(view)
 
     def taste_file(self, project, name, width):
-        path = None
-        if project.taste:
-            try:
-                if project.key not in self.server.taste_media:  # The page was open before this server started.
-                    self.server.taste_view(project)
-                path = self.server.taste_media[project.key].get(name)
-                content_type = MEDIA_TYPES[path.suffix.lower()] if path else ''
-                small = self.server.picture(path, int(width)) if width in PICTURE_WIDTHS and content_type.startswith('image/') else None
-                data, content_type = small or (path.read_bytes() if path else b'', content_type)
-            except (ToolError, OSError):
-                path = None
+        path = self.server.taste_media.get(project.key, {}).get(name) if project.taste else None
         if path is None:
             self.reject(HTTPStatus.NOT_FOUND, msg('taste_file_unknown'))
         else:
-            # The name in the address changes with the file, so a kept copy is never an old one.
-            self.send_body(data, content_type, cache='private, max-age=86400')
+            self.send_media(project, path, width, 'taste_file_unknown', outside=True)
 
     def start_hub(self, project):
+        if not project.asset_hub:
+            return self.not_there('asset-hub')
         try:
             with self.server.hub_lock:
                 start_asset_hub(project, self.headers['Host'])
@@ -593,14 +780,27 @@ class MapHandler(BaseHTTPRequestHandler):
             self.reply({'ok': True})
 
 
+def question(project):
+    """What the owner is asked to allow. The id stands for exactly this, so that a yes counts for nothing else."""
+    asked = dict(folder=str(project.folder), names=[*project.names], values=json_object(path) if str(path := project.root / VALUES) in project.names else {})
+    return dict(asked, id=sha256(json_bytes(asked)).hexdigest())
+
+
+def places_of(project):
+    """What of a project can be looked at beside its own files."""
+    return [*(['taste'] if project.taste else []), *(['asset-hub', 'reviews'] if project.asset_hub else []), *(f'tool-{index}' for index in range(len(project.tools)))]
+
+
 def run_taste(project, *arguments):
     """Ask the project's taste tool, which alone knows and changes its files."""
-    if not project.taste.is_file():
+    if not trust.is_file(project.taste):
         raise ToolError(msg('taste_tool_missing', path=str(project.taste)))
+    if not project.unchanged(project.taste):
+        raise ToolError(msg('program_changed'))
     try:
         done = subprocess.run([sys.executable, '-B', str(project.taste), *arguments], cwd=project.root, stdin=subprocess.DEVNULL,
                               capture_output=True, encoding='utf-8', errors='replace', timeout=30,
-                              env={**os.environ, 'PYTHONIOENCODING': 'utf-8'},  # A pipe otherwise gets the code page of this Windows.
+                              env={**os.environ, **CLEAN, 'PYTHONIOENCODING': 'utf-8'},  # A pipe otherwise gets the code page of this Windows.
                               creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
     except subprocess.TimeoutExpired as error:
         raise ToolError(msg('taste_tool_slow')) from error
@@ -629,26 +829,37 @@ def taste_arguments(change):
     raise ValueError
 
 
+class Stay(HTTPRedirectHandler):
+    """An answer that sends the request somewhere else is not followed."""
+    def redirect_request(self, *_):
+        return None
+
+
 def fetch(url, *, timeout, **options):
-    return build_opener(ProxyHandler({})).open(Request(url, **options), timeout=timeout)
+    """Ask a program on this PC. No other computer is ever asked, not through an answer either."""
+    if urlsplit(url).hostname not in THIS_PC:
+        raise ValueError
+    return build_opener(ProxyHandler({}), Stay).open(Request(url, **options), timeout=timeout)
 
 
 def local_page(url, origin):
     """Whether the page answers, and whether it lets this dashboard show it in a frame."""
     try:
         # The same request a frame on this dashboard makes: the page decides who may show it.
-        with fetch(url, timeout=0.6, headers={'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'navigate',
-                                              'Sec-Fetch-Dest': 'iframe'}) as response:
-            allowed = re.search(r'frame-ancestors([^;]*)', response.headers.get('Content-Security-Policy', ''))
-            embeddable = (bool({'*', origin, origin.rpartition(':')[0] + ':*'} & set(allowed[1].split())) if allowed
-                          else 'X-Frame-Options' not in response.headers)
+        answer = fetch(url, timeout=0.6, headers={'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe'})
     except HTTPError as error:
-        if error.code == 404:
-            return None
-        embeddable = False
+        answer = error
     except (OSError, ValueError):
         return None
-    return dict(url=url, embeddable=embeddable)
+    with answer:
+        if answer.code == 404:
+            return None
+        # Where the page really is, so a frame can move inside it without loading it again.
+        page = urljoin(url, answer.headers.get('Location', '')) if 300 <= answer.code < 400 else url
+        allowed = re.search(r'frame-ancestors([^;]*)', answer.headers.get('Content-Security-Policy', ''))
+        embeddable = answer.code < 400 and urlsplit(page)[:2] == urlsplit(url)[:2] and (
+            bool({'*', origin, origin.rpartition(':')[0] + ':*'} & set(allowed[1].split())) if allowed else 'X-Frame-Options' not in answer.headers)
+    return dict(url=url, page=page if embeddable else url, embeddable=embeddable)
 
 
 def tool_from_afar(url):
@@ -675,6 +886,16 @@ def hub_notifications(url, address):
         return None
 
 
+def asset_hub_version(url):
+    """What a running asset hub says it is, for a project whose own program starts it from somewhere else."""
+    try:
+        with fetch(f'{url}/api/update', timeout=2) as response:
+            version = json.loads(response.read(65536))['version']
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+    return version if kit.number(version) else None
+
+
 def asset_hub_from_afar(url):
     """The asset hub as another device sees it. It lets devices in through one approved address, so only it can name that."""
     address = None
@@ -695,9 +916,8 @@ def hub_files(project):
     hub = project.asset_hub
     script = project.root / hub['server'] if 'server' in hub else None
     # Without a named file the hub looks in the project folder, then beside its program.
-    options = [project.root / hub['config']] if 'config' in hub else [project.root / 'hub_config.json',
-                                                                    *([script.with_name('hub_config.json')] if script else [])]
-    return script if script and script.is_file() else None, next((path for path in options if path.is_file()), None)
+    options = [Path(hub['config'])] if 'config' in hub else [trust.within(project.root, 'hub_config.json'), script and script.with_name('hub_config.json')]
+    return script if script and trust.is_file(script) else None, next((path for path in options if path and path.is_file()), None)
 
 
 def running_asset_hub(project):
@@ -756,9 +976,11 @@ def asset_hub_state(project, host):
 def start_asset_hub(project, host):
     if url := running_asset_hub(project):
         return url
-    if hub_files(project)[0] is None:
+    if (script := hub_files(project)[0]) is None:
         raise ToolError(msg('hub_no_program'))
-    process = subprocess.Popen([sys.executable, *hub_command(project, host)], cwd=project.root, **BACKGROUND)
+    if not project.unchanged(script):
+        raise ToolError(msg('program_changed'))
+    process = subprocess.Popen([sys.executable, *hub_command(project, host)], cwd=project.root, env={**os.environ, **CLEAN}, **BACKGROUND)
     for _ in range(60):
         if url := running_asset_hub(project):
             return url
@@ -814,6 +1036,7 @@ def open_external_url(url):
 def main():
     parser = argparse.ArgumentParser(description=say(msg('app_description')))
     parser.add_argument('--project', type=Path, help=say(msg('cli_project')))
+    parser.add_argument('--trust', type=Path, metavar='PROJECT', help=say(msg('cli_trust')))
     parser.add_argument('--port', type=int, default=PORT, help=say(msg('cli_port', port=PORT)))
     launch = parser.add_mutually_exclusive_group()
     launch.add_argument('--no-open', action='store_true', help=say(msg('cli_no_open')))
@@ -828,11 +1051,17 @@ def main():
         return
     settings = Settings()
     try:
+        if args.trust:
+            project = settings.add(args.trust)
+            settings.allow(project, project.names)
+            lines = [say(msg('cli_trusted', path=str(project.folder))), *(f'  {name}' for name in project.names), *(f'    {key} = {value}' for key, value in question(project)['values'].items())]
+            print('\n'.join(''.join(letter if letter.isprintable() else '?' for letter in line) for line in lines))
+            return
         project = settings.add(args.project) if args.project else None
         if args.asset_hub:
-            project = project or load_project(settings.folder() or parser.error(say(msg('cli_which_project'))))
+            project = project or settings.load(settings.folder() or parser.error(say(msg('cli_which_project'))))
             if not project.asset_hub:
-                sys.exit(say(msg('cli_no_asset_hub')))
+                sys.exit(say(msg('cli_not_trusted' if project.asks else 'cli_no_asset_hub')))
             open_external_url(start_asset_hub(project, f'{LOOPBACK}:{args.port}'))
             return
     except Told as error:
@@ -844,10 +1073,13 @@ def main():
         return
     with MapServer(args.port, settings) as server:
         print(f'GameDevHub: http://{LOOPBACK}:{server.server_port}', flush=True)
+        threading.Thread(target=server.watch, daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+    if server.again:
+        subprocess.Popen([sys.executable, str(HERE / 'server.py'), '--no-open', '--port', str(server.server_port)], cwd=HERE, **BACKGROUND)
 
 
 if __name__ == '__main__':

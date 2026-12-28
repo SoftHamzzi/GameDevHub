@@ -35,4 +35,4 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -B -m unittest test_dashboard test_phone
+      - run: python -B -m unittest test_dashboard test_phone test_reviews test_kit test_trust

@@ -1,4 +1,5 @@
 import { formatter, language, languages, pieces, say, setLanguage, t } from './i18n.js';
+import { docName, docTail, docTitle, entryParts, reviewName, stretchName } from './words.js';
 
 const $ = id => document.getElementById(id);
 const appName = document.title;
@@ -15,8 +16,10 @@ const narrow = matchMedia('(max-width: 1099px) and (not (pointer: coarse)), (poi
 const installed = matchMedia('(display-mode: standalone)');
 
 // Names here are message ids: t() puts them into words when they are drawn.
-const statuses = { questions: 'waiting_questions', human: 'human_check', in_progress: 'now_and_next' };
+const statuses = { questions: ['waiting_questions', 'questions_note'], human: ['human_check', 'human_note'], in_progress: ['now_and_next', 'now_and_next_note'] };
 const lanes = { open: ['lane_open', 'info'], fail: ['review_failed', 'bad'], pass: ['review_passed', 'good'], landed: ['lane_landed', 'warn'] };
+// The way of a piece of work, as the work page draws it.
+const flow = { open: ['flow_open', 'hammer', 'open_help'], fail: ['flow_fail', 'wrench', 'fail_help'], pass: ['result_pass', 'check', 'pass_help'], landed: ['flow_landed', 'box', 'landed_help'] };
 const checkLabels = { pass: 'result_pass', fail: 'result_fail', human: 'human_check', unverified: 'result_unverified', other: 'other', blank: 'result_blank' };
 const checkResults = { clean: ['compile_clean', 'good'], errors: ['compile_errors', 'bad'], 'not checked': ['compile_unchecked', 'warn'], stale: ['compile_stale', 'warn'] };
 const verdicts = { PASS: ['review_passed', 'good'], FAIL: ['review_failed', 'bad'], none: ['review_none'] };
@@ -34,8 +37,41 @@ const grants = [
   ['delegate', 'grant_delegate', /^(task|agent)/i, 'good'],
   ['other', 'other', /./, 'good'],
 ];
+// The picture and the hue of a document that shows no picture itself, by what it is about.
+const subjects = { creature: ['ghost', 330], sound: ['wave', 215], vehicle: ['car', 25], person: ['person', 45], money: ['wallet', 95], home: ['house', 60], map: ['map', 165],
+  light: ['bulb', 80], weapon: ['sword', 5], machine: ['machine', 250], screen: ['screen', 270], save: ['save', 230], network: ['network', 190], look: ['palette', 310],
+  weather: ['cloud', 235], item: ['box', 120], tool: ['wrench', 285] };
+// A role's name, picture and hue. A project's own prefix, as in ue-worker, does not count.
+const roles = { lead: ['name_lead', 'crown', 85], designer: ['name_designer', 'pencil', 330], 'setup-reviewer': ['name_setup_reviewer', 'settings', 250], reviewer: ['name_reviewer', 'eye', 20],
+  'heavy-worker': ['name_heavy_worker', 'wrench', 285], worker: ['name_worker', 'hammer', 215], qa: ['name_qa', 'gamepad', 150], modeler: ['name_modeler', 'box', 45],
+  researcher: ['name_researcher', 'search', 190], writer: ['name_writer', 'document', 110], explorer: ['name_explorer', 'map', 165] };
 const icons = {
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  house: 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6',
+  help: 'M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-1 .6-1.5 1.1-1.5 2.2M12 17.2v.1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  gamepad: 'M7 8h10a5 5 0 0 1 0 10c-2 0-2.5-2-5-2s-3 2-5 2A5 5 0 0 1 7 8Zm1 3v4m-2-2h4m6-1v.1m2 1.9v.1',
+  hammer: 'm13 9-8.5 8.5a1.8 1.8 0 0 0 2.5 2.5L15.500 11.500M10 5.500 13 3l8 8-2.500 2.500zM10 5.500l3 3.500',
+  wrench: 'M20.500 7.500a5 5 0 0 1-6.600 5.200l-6.600 6.600a2 2 0 0 1-2.800-2.800l6.600-6.600a5 5 0 0 1 6-6.300l-2.900 2.900.6 2.700 2.700.6 2.900-2.900Z',
+  check: 'm5 12.500 4.500 4.500L19 7.500',
+  flag: 'M6 21V4m0 .5h12l-2.500 4 2.500 4H6',
+  wave: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4',
+  star: 'm12 3 2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z',
+  document: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6m-6 4h6',
+  pencil: 'm4 20 1-4.500L16 4.500 19.500 8l-11 11zM13.500 7l3.500 3.500',
+  eye: 'M2 12s3.800-6.500 10-6.500S22 12 22 12s-3.800 6.500-10 6.500S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  crown: 'M4 19h16M5 16 3.500 7.500 8.500 11 12 5l3.500 6 5-3.500L19 16z',
+  ghost: 'M5 20V11a7 7 0 0 1 14 0v9l-2.300-1.700L14.300 20 12 18.300 9.700 20l-2.400-1.700zM9.500 11v.6M14.500 11v.6',
+  car: 'M3 16v-4l2.500-5H15l4 5 2 1v3h-1.500M8.500 16h7M8.500 16.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm11 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM5 12h13',
+  wallet: 'M4 7h16v12H4zM4 7l12-3.500V7M16 13v.1',
+  map: 'm3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14m6-12v14',
+  bulb: 'M9.500 18h5M10.500 21h3M8.500 14.500a6 6 0 1 1 7 0c-.8.700-1 1.500-1 3.500h-5c0-2-.2-2.800-1-3.500Z',
+  sword: 'M20 4h-4.500L8 11.500l4.500 4.500L20 8.500zM6 12l6 6M8.500 15.500 4 20',
+  machine: 'M5 3h14v18H5zM8 6h8v6H8zM8 16h4m3 0h1',
+  screen: 'M3 4h18v12H3zM8 20h8m-4-4v4',
+  save: 'M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6',
+  network: 'M15 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM10.500 8.600 7.500 15.400m6-6.800 3 6.800M9 18h6',
+  palette: 'M12 3a9 9 0 1 0 0 18c2 0 2.200-1.400 1.500-2.500s0-2.500 1.500-2.500h2a4 4 0 0 0 4-4c0-5-4-9-9-9ZM7.500 12v.1M9.500 8v.1M14.500 8v.1M17 11.500v.1',
+  cloud: 'M7 17a4 4 0 0 1-.3-8 5.500 5.500 0 0 1 10.600-.6A4.400 4.400 0 0 1 17 17zM9 20v1m4-1v1',
   checkList: 'm3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2M9 6h12m-12 6h12m-12 6h12',
   board: 'M3 4h18v16H3zM9 4v16M15 4v16',
   graph: 'M3 4h6v5H3zM15 4h6v5h-6zM9 15h6v5H9zM6 9v3h12V9m-6 3v3',
@@ -65,9 +101,9 @@ const memory = {
   get(key) { try { return localStorage.getItem(`project-map-${key}`); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(`project-map-${key}`, value); } catch { /* Private windows keep nothing. */ } },
 };
-const state = { tab: 'overview', query: {}, docKind: 'plans', board: false, category: '', need: '', sort: 'id', folded: new Set(),
+const state = { tab: 'overview', query: {}, docKind: 'plans', layout: 'cards', category: '', need: '', sort: 'id', folded: new Set(['closed', 'shelved']), more: {}, lane: '', matrix: false,
   tasteKind: 'records', area: '', tasteProject: '', source: '', verdict: '', tasteMark: '', ruleState: '',
-  filters: false, grant: '', tests: false, allEdges: false, around: false, auto: memory.get('auto') !== 'off', open: !narrow.matches && memory.get('inspector') !== 'closed' };
+  filters: false, grant: '', tests: false, allEdges: false, around: false, beside: memory.get('document') === 'beside', auto: memory.get('auto') !== 'off', open: false };
 // What the detail panel shows, the row of the list it began at, and how many steps back in the browser's history that list is.
 let detail = null, chosen = null, steps = 0;
 let graph = { module: '', view: null };
@@ -75,6 +111,8 @@ let graph = { module: '', view: null };
 const tools = new Map();
 const arrival = history.state || { tab: location.hash.slice(1) };
 let setup = { projects: [], this_pc: true }, current;
+// What waits in the asset hub for a choice: null until it has been asked.
+let reviews = null;
 let data, documents = new Map(), pending, noticeTimer, detailRequest = 0, readAt = 0;
 
 function el(tag, attrs = {}, ...children) {
@@ -113,7 +151,26 @@ const model = agent => agent.resolved_model?.split('/').at(-1).replace(/:([^:]+)
 const moduleName = id => id === 'root' ? t('root_folder') : id;
 const isTests = id => /(^|\/)Tests$/.test(id);
 const asSummary = checks => Object.keys(checkLabels).filter(id => checks[id]).map(id => `${t(checkLabels[id])} ${count(checks[id])}`).join(' · ');
-const docTitle = doc => doc.title.startsWith(doc.id) ? doc.title.slice(doc.id.length).replace(/^[\s.:_-]+/, '') || doc.title : doc.title;
+/** The first cards of a long list, and the button that shows the next ones. */
+function some(key, items, size, draw) {
+  const limit = state.more[key] || size;
+  return [items.slice(0, limit).map(draw), items.length > limit ? button(t('show_more', { count: items.length - limit }), 'show-more', `${key}:${size}`, 'more-button') : null];
+}
+const heading = (text, ...more) => div('page-head', el('h2', {}, text), more);
+const calm = (text, name = 'check') => div('calm-line', icon(name), p(text));
+/** How much of a checklist is done, as a ring with its percentage. */
+function ring(checks) {
+  const total = sum(Object.values(checks)), part = total ? Math.floor(checks.pass * 100 / total) : 0;
+  return total ? el('span', { class: 'ring', title: planCount({ checks, total }), role: 'img', 'aria-label': planCount({ checks, total }) },
+    svg('svg', { viewBox: '0 0 36 36', 'aria-hidden': 'true' }, svg('circle', { cx: 18, cy: 18, r: 15 }), svg('circle', { cx: 18, cy: 18, r: 15, pathLength: 100, 'stroke-dasharray': `${part} 100`, class: 'done' })),
+    span('', part)) : null;
+}
+const docPicture = (path, name, stamp) => `/api/doc/picture?${new URLSearchParams({ project: current.key, path, name, v: stamp })}`;
+/** A document's own first picture, over a coloured tile that tells what it is about. */
+function coverOf(doc, width = 640) {
+  const [name, hue] = subjects[doc?.subject] || ['document', 265];
+  return el('span', { class: 'cover', style: { '--hue': hue } }, icon(name), doc?.cover && el('img', { src: `${docPicture(doc.path, doc.cover.name, doc.cover.stamp)}&width=${width}`, alt: '', loading: 'lazy', decoding: 'async' }));
+}
 const matcher = view => {
   const words = (state.query[view] || '').toLowerCase().split(/\s+/).filter(Boolean);
   return words.length ? (...texts) => { const text = texts.join(' ').toLowerCase(); return words.every(word => text.includes(word)); } : null;
@@ -128,12 +185,9 @@ function bar(checks, className = 'bar') {
   return el('div', { class: className, role: 'img', 'aria-label': t('checklist_summary', { summary: asSummary(checks) || t('no_records') }) },
     Object.keys(checkLabels).filter(id => checks[id]).map(id => el('i', { 'data-part': id, style: { 'flex-grow': checks[id] } })));
 }
-// Status lines end with their document paths and a date. The detail panel shows both in full.
 function entryRow(key, index) {
-  const { title } = data.design_plan.status[key].items[index];
-  const date = /\((\d{4}-\d{2}-\d{2})\)\s*$/.exec(title);
-  const text = title.slice(0, date?.index).replace(/\s*→\s+\S+\/\S+\.md(?:,\s*\S+\/\S+\.md)*/g, '').trim();
-  return row('entry', `${key}:${index}`, text || title, { side: date?.[1].slice(5).replace('-', '/'), title });
+  const { title } = data.design_plan.status[key].items[index], { text, day } = entryParts(title);
+  return row('entry', `${key}:${index}`, text, { side: day, title });
 }
 function sumChecks(plans) {
   const total = Object.fromEntries(Object.keys(checkLabels).map(id => [id, 0]));
@@ -167,6 +221,8 @@ async function api(path, options) {
 }
 const projectApi = (path, params = {}, options) => api(`${path}?${new URLSearchParams({ project: current.key, ...params })}`, options);
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// This PC asks the project's tools anew. Another device gets what the PC saw last.
+const lookAt = at => setup.this_pc ? projectApi('/api/look', {}, post({ at })) : ['taste', 'reviews'].includes(at) ? projectApi(`/api/${at}`) : projectApi('/api/tool', { id: at });
 // Both are kept as functions, so a change of language can say them again.
 let connection = () => t('reading_project'), cover = null;
 function setConnection(words, tone) {
@@ -192,8 +248,9 @@ async function refresh(force = false) {
       if (changed) data = next;
       else data.generated_at = next.generated_at;
       const read = new Date(data.generated_at);
-      setConnection(() => t('read_at', { time: formatter(Intl.DateTimeFormat, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(read) }), 'good');
+      setConnection(() => formatter(Intl.DateTimeFormat, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(read), 'good');
       if (state.tab === 'taste' && data.taste && (first || force)) loadTaste();
+      if (state.tab === 'overview' && !first) loadReviews();
       if (!changed) return;
       documents = new Map([...data.design_plan.design, ...data.design_plan.plans].map(doc => [doc.path, doc]));
       $('project-name').textContent = data.project;
@@ -201,6 +258,7 @@ async function refresh(force = false) {
       syncTools();
       syncRail();
       $('tab-taste').hidden = !data.taste;
+      if (tools.has('asset-hub') && !tools.get('asset-hub').status) { loadReviews(); syncTool('asset-hub'); }
       if (first && hasView(arrival.tab)) return selectTab(arrival.tab, { place: arrival });
       if (!hasView(state.tab)) return selectTab('overview');
       // Rebuilding the search field would break off text that is still being composed.
@@ -258,87 +316,64 @@ async function start() {
     return refresh();
   }
   setConnection(() => t('no_project'), 'warn');
-  setInspector(false);
   setCover(() => el('section', { class: 'card welcome' }, div('card-head', el('h2', {}, t('add_your_project'))),
     div('stack', p(t('welcome_text')), setup.this_pc ? addForm(t('project_folder')) : quiet(t('add_on_the_pc')))));
 }
 
-function attention() {
-  const { live_units: live, design_plan: { status, plans } } = data;
-  const failed = plans.filter(plan => !plan.past && plan.checks.fail).sort((a, b) => b.checks.fail - a.checks.fail || byId(a.id, b.id));
-  const rejected = live.units.filter(unit => unit.lane === 'fail');
-  const entries = key => status[key].items.map((_, index) => () => entryRow(key, index));
-  return [
-    { label: t(statuses.questions), tone: 'warn', total: status.questions.count, rows: entries('questions'), more: ['status', 'questions'],
-      note: t('questions_note') },
-    { label: t('rejected_work'), tone: 'bad', total: rejected.length, more: ['tab', 'units'],
-      note: t('rejected_note'),
-      rows: rejected.map(unit => () => row('unit', unit.id, say(unit.title), { key: unit.id, side: unit.review.round && t('round', { round: unit.review.round }) })) },
-    { label: t('failed_rows'), tone: 'bad', total: sum(failed.map(plan => plan.checks.fail)), more: ['need', 'fail'],
-      note: t('failed_rows_note'),
-      rows: failed.map(plan => () => row('doc', plan.path, docTitle(plan), { key: plan.id, side: t('items', { count: plan.checks.fail }) })) },
-    { label: t('human_check'), tone: 'info', total: status.human.count, rows: entries('human'), more: ['status', 'human'],
-      note: t('human_note') },
-  ];
-}
-// A phone has room for four views. The rest, with the project's main documents, are in the sheet named More.
+const failedPlans = () => data.design_plan.plans.filter(plan => !plan.past && plan.checks.fail).sort((a, b) => b.checks.fail - a.checks.fail || byId(a.id, b.id));
+// A phone has room for four views. The rest are in the sheet named More.
 const besides = () => navigation().map(tab => tab.dataset.tab).filter(id => !['overview', 'docs', 'units', data.taste ? 'taste' : 'agents'].includes(id));
 function syncMore() {
   const rest = besides();
   for (const tab of navigation()) tab.toggleAttribute('data-more', rest.includes(tab.dataset.tab));
   const entry = (name, text, action, value) => button([icon(name), text], action, value, 'sheet-row');
-  $('more').replaceChildren(...rest.map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), entry('panel', t('about_this_view'), 'aside', ''),
-    el('h2', {}, t('source_documents')), div('actions', sourceLinks()));
+  $('more').replaceChildren(...rest.map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), entry('help', t('about_this_view'), 'aside', ''));
 }
+// Only what waits for the person is counted in the navigation.
 function syncRail() {
   syncMore();
-  const waiting = attention();
-  const urgent = waiting[0].total + waiting[1].total;
-  const totals = { overview: [urgent, urgent ? 'bad' : null], docs: [data.design_plan.plans.length + data.design_plan.design.length],
-    units: [data.live_units.units.length], code: [data.code_arch.modules.length], agents: [data.agents.nodes.length] };
-  for (const [tab, [total, tone]] of Object.entries(totals)) {
-    const badge = $(`tab-${tab}`).querySelector('.count');
-    badge.textContent = count(total);
-    badge.toggleAttribute('data-tone', !!tone);
-    if (tone) badge.dataset.tone = tone;
-  }
-  $('sources').replaceChildren(el('h2', {}, t('source_documents')), ...sourceLinks());
-  if (!setup.this_pc && tools.has('asset-hub') && !tools.get('asset-hub').status) syncTool('asset-hub');
+  const badge = $('tab-overview').querySelector('.count'), waiting = data.design_plan.status.questions.count + (reviews?.items.length || 0);
+  badge.textContent = waiting ? count(waiting) : '';
+  badge.toggleAttribute('data-tone', !!waiting);
+  if (waiting) badge.dataset.tone = 'info';
 }
 function sourceLinks() {
   const plan = data.design_plan;
-  return [button(t('status_board'), 'doc', plan.status_path), button(t('roadmap'), 'doc', plan.roadmap_path), button(t('design_index'), 'doc', plan.index),
-    plan.schedule.length ? button(t('release_schedule'), 'schedule', '') : ''];
+  return [link(t('status_board'), 'doc', plan.status_path), link(t('roadmap'), 'doc', plan.roadmap_path), link(t('design_index'), 'doc', plan.index),
+    plan.schedule.length ? link(t('release_schedule'), 'schedule', '') : null];
 }
 
-/* Toolbar: one search field per view, then its filters. */
+/* Toolbar: one search field per view, what the view shows, and its filters behind one button. */
+const folded = (...parts) => div('filters', parts);
 const searchBox = placeholder => el('label', { class: 'search' }, icon('search'),
   el('input', { id: 'search', type: 'search', placeholder, 'aria-label': placeholder, autocomplete: 'off' }), el('kbd', { 'aria-hidden': 'true' }, '/'));
 const picker = (key, label, options) => el('select', { id: `pick-${key}`, 'data-state': key, 'aria-label': label, 'data-on': state[key] && key !== 'sort' ? '' : null },
   options.map(([value, text]) => el('option', { value, selected: value === state[key] ? '' : null }, text)));
 const toggle = (key, text) => el('label', { class: 'toggle' }, el('input', { id: `pick-${key}`, type: 'checkbox', 'data-state': key, checked: state[key] ? '' : null }), text);
 const segments = (action, label, options, current, off = []) => el('div', { class: 'segmented', role: 'group', 'aria-label': label },
-  options.map(([value, text]) => button(text, action, value, null, { 'aria-pressed': value === current, disabled: off.includes(value) ? '' : null })));
+  options.map(([value, content, title]) => button(content, action, value, null, { title, 'aria-label': title, 'aria-pressed': value === current, disabled: off.includes(value) ? '' : null })));
 
-// The navigation follows this list. The project's local tools join it as views with a `tool`.
+// The navigation follows this list. The project's local tools join it as views with a `tool`, before the `quiet` ones.
 const views = {
-  overview: { title: { id: 'overview' }, short: { id: 'overview' }, icon: 'grid', body: overview, aside: projectFacts, tools: () => [searchBox(t('search_all'))] },
-  docs: { title: { id: 'design_and_plans' }, short: { id: 'documents_short' }, icon: 'checkList', body: docsView, aside: docsFacts, tools: docTools },
-  units: { title: { id: 'work_units' }, short: { id: 'work_short' }, icon: 'board', body: unitsView, aside: nextWork, tools: () => [searchBox(t('search_units')),
-    data && stamp(builds[data.live_units.build_window])] },
-  code: { title: { id: 'code_map' }, icon: 'graph', body: codeView, aside: hubFacts, tools: () => [searchBox(t('search_code')),
-    segments('around', t('map_range'), [['all', t('map_all')], ['near', t('map_near')]], state.around ? 'near' : 'all', graph.module ? [] : ['near']),
-    !state.around && segments('edges', t('map_lines'), [['main', t('map_lines_main')], ['all', t('map_lines_all')]], state.allEdges ? 'all' : 'main'), toggle('tests', t('with_tests'))] },
-  agents: { title: { id: 'agents' }, short: { id: 'agents_short' }, icon: 'person', body: agentsView, aside: flowFacts, tools: () => [searchBox(t('search_agents')),
-    picker('grant', t('filter_by_grant'), [['', t('every_grant')], ...grants.slice(1, 5).map(([id, label]) => [id, t('has_grant', { grant: t(label) })]), ['mcp', t('has_mcp')]])] },
+  overview: { title: { id: 'overview' }, short: { id: 'overview' }, icon: 'house', body: today, aside: projectFacts, tools: () => [searchBox(t('search_all'))] },
+  docs: { title: { id: 'design_and_plans' }, short: { id: 'documents_short' }, icon: 'document', body: docsView, aside: docsFacts, tools: docTools },
+  units: { title: { id: 'work_short' }, short: { id: 'work_short' }, icon: 'hammer', body: unitsView, aside: nextWork, tools: () => [searchBox(t('search_units')),
+    data?.live_units.build_window === 'open' && stamp(builds.open)] },
   taste: { title: { id: 'taste' }, short: { id: 'taste' }, icon: 'heart', body: tasteView, aside: tasteFacts, tools: tasteTools },
+  code: { title: { id: 'code_map' }, icon: 'graph', quiet: true, body: codeView, aside: hubFacts, tools: () => [searchBox(t('search_code')), folded(
+    segments('around', t('map_range'), [['all', t('map_all')], ['near', t('map_near')]], state.around ? 'near' : 'all', graph.module ? [] : ['near']),
+    !state.around && segments('edges', t('map_lines'), [['main', t('map_lines_main')], ['all', t('map_lines_all')]], state.allEdges ? 'all' : 'main'), toggle('tests', t('with_tests')))] },
+  agents: { title: { id: 'agents' }, short: { id: 'agents_short' }, icon: 'person', quiet: true, body: agentsView, aside: flowFacts, tools: () => [searchBox(t('search_agents')),
+    state.matrix && folded(picker('grant', t('filter_by_grant'), [['', t('every_grant')], ...grants.slice(1, 5).map(([id, label]) => [id, t('has_grant', { grant: t(label) })]), ['mcp', t('has_mcp')]]))] },
+  setup: { title: { id: 'setup_page' }, icon: 'install', quiet: true, host: 'setup-view', tools: () => [] },
 };
 // Only a project that names its taste tool has this view.
 const hasView = id => Object.hasOwn(views, id) && (id !== 'taste' || !data || data.taste);
 const navigation = () => [...$('tabs').querySelectorAll('[role=tab]:not([hidden])')];
 function addTab(id, view) {
-  $('tabs').append(el('button', { type: 'button', role: 'tab', id: `tab-${id}`, 'data-tab': id, tabindex: -1, 'aria-selected': 'false', 'aria-controls': view.tool ? 'tool' : 'panel' },
-    icon(view.icon), span('label'), view.short && span('short touch-only'), span('count')));
+  if (view.quiet && !$('quiet-heading')) $('tabs').append(el('h2', { id: 'quiet-heading', role: 'presentation', 'data-msg': 'more' }, t('more')));
+  $('tabs').insertBefore(el('button', { type: 'button', role: 'tab', id: `tab-${id}`, 'data-tab': id, tabindex: -1, 'aria-selected': 'false', 'aria-controls': view.host || 'panel' },
+    icon(view.icon), span('label'), view.short && span('short touch-only'), span('count')), view.quiet ? null : $('quiet-heading'));
   nameTab(id, view);
 }
 function nameTab(id, view) {
@@ -362,16 +397,16 @@ function keep(host, draw) {
 }
 function renderToolbar() {
   const bar = $('toolbar');
-  const parts = views[state.tab].tools().filter(Boolean), search = parts[0]?.matches('.search') && parts.shift();
-  const filters = parts.some(part => part.matches('select,.segmented,.toggle')) && div('filters', parts);
-  const used = ['category', 'need', 'grant', 'area', 'tasteProject', 'source', 'verdict', 'tasteMark', 'ruleState'].some(key => $(`pick-${key}`) ? state[key] : false);
-  keep(bar, () => bar.replaceChildren(...[search, filters && button(icon('filter'), 'filters', '', 'icon-button touch-only', { title: t('filters'), 'aria-label': t('filters'), 'aria-expanded': state.filters, 'data-on': used ? '' : null }),
-    ...filters ? [filters] : parts, div('chrome-spacer'), el('output', { id: 'tally', 'aria-live': 'polite' })].filter(Boolean)));
+  const parts = views[state.tab].tools().filter(Boolean), filters = parts.find(part => part.matches('.filters'));
+  const used = !!filters?.querySelector('[data-on]');
+  if (filters) parts.splice(parts.indexOf(filters), 1, button([icon('filter'), span('', t('filters'))], 'filters', '', 'filter-button', { title: t('filters'), 'aria-label': t('filters'), 'aria-expanded': state.filters, 'data-on': used ? '' : null }), filters);
+  keep(bar, () => bar.replaceChildren(...parts, div('chrome-spacer'), el('output', { id: 'tally', 'aria-live': 'polite' })));
   bar.toggleAttribute('data-filters', state.filters);
+  bar.toggleAttribute('data-empty', !parts.length);
   if ($('search')) $('search').value = state.query[state.tab] || '';
 }
 function render() {
-  if (!data || views[state.tab].tool) return;
+  if (!data || views[state.tab].host) return;
   keep(panel, () => panel.replaceChildren(...[views[state.tab].body()].flat()));
   if (state.tab === 'code') drawGraph();
   markSelection();
@@ -393,23 +428,33 @@ function selectTab(tab, { focus = false, step = false, place = {} } = {}) {
     graph.module = detail?.kind === 'module' ? detail.value : '';
     if (!graph.module) state.around = false;
   }
-  const { tool } = views[tab];
-  $('tool').hidden = !tool;
+  // A tool and the setup page fill the content area themselves.
+  const { tool, host } = views[tab];
+  for (const id of ['tool', 'setup-view']) $(id).hidden = id !== host;
   for (const [id, item] of tools) item.pane.hidden = id !== tab;
-  workspace.toggleAttribute('data-tool', !!tool);
-  $('inspector-toggle').disabled = !!tool;
-  (tool ? $('tool') : panel).setAttribute('aria-labelledby', `tab-${tab}`);
+  workspace.toggleAttribute('data-tool', !!host);
+  $('inspector-toggle').disabled = !!host;
+  $(host || 'panel').setAttribute('aria-labelledby', `tab-${tab}`);
   $('view-title').textContent = say(views[tab].title);
   setWide(false);
-  if (narrow.matches) setInspector(!!place.open);
+  setInspector(!!place.open);
   note(step && moved);
   renderToolbar();
-  if (tool) return void syncTool(tab);
+  if (tab === 'setup') openSetup();
+  else window.SetupPage?.close();
+  if (host) return void (tool && syncTool(tab));
   if (tab === 'taste' && data) loadTaste();
+  if (tab === 'overview' && data) loadReviews();
   render();
   renderDetail(place.read);
   panel.scrollTop = place.scroll || 0;
   if (step && !moved && back) history.go(-back);
+}
+
+// setup.js draws this page. The project's key goes with it, so it never works on another one.
+function openSetup() {
+  $('setup-view').dataset.project = current?.key || '';
+  window.SetupPage?.open($('setup-view'), () => refresh(true));
 }
 
 /* Where the reader is. Each step into a view, a detail or an open sheet is one entry in the browser's history,
@@ -425,7 +470,7 @@ function arrive(place) {
   if (place.tab !== state.tab) return selectTab(place.tab, { place });
   const left = chosen, same = JSON.stringify(detail) === JSON.stringify(place.detail || null);
   ({ detail = null, chosen = null, steps = 0 } = place);
-  if (narrow.matches) setInspector(!!place.open);
+  setInspector(!!place.open);
   if (same) return;
   setWide(false);
   if (state.tab === 'code') lightModule(detail?.kind === 'module' ? detail.value : detail ? graph.module : '');
@@ -452,16 +497,14 @@ function syncTools() {
   const names = JSON.stringify(data.tools);
   if ($('tabs').dataset.tools === names) return;
   $('tabs').dataset.tools = names;
-  $('tool-heading')?.remove();
   for (const id of tools.keys()) { $(`tab-${id}`).remove(); delete views[id]; }
   tools.clear();
   $('tool').replaceChildren();
-  if (data.tools.length) $('tabs').append(el('h2', { id: 'tool-heading', role: 'presentation', 'data-msg': 'local_tools' }, t('local_tools')));
   for (const { id, name } of data.tools) {
     const pane = el('div', { class: 'tool-pane', hidden: '' });
     tools.set(id, { name, pane });
     $('tool').append(pane);
-    views[id] = { title: name, icon: 'box', tool: true, tools: () => toolStatus(id) };
+    views[id] = { title: name, icon: id === 'asset-hub' ? 'palette' : 'box', tool: true, host: 'tool', tools: () => toolStatus(id) };
     addTab(id, views[id]);
   }
 }
@@ -476,7 +519,7 @@ async function syncTool(id) {
   const tool = tools.get(id);
   if (tool.starting) return;
   try {
-    tool.status = await projectApi('/api/tool', { id });
+    tool.status = await lookAt(id);
   } catch (error) { return showNotice(error.message, true); }
   drawTool(id);
   if (id !== 'asset-hub') return;
@@ -500,17 +543,22 @@ function awayLines(id) {
       : [p(t('tool_no_address', { name })), p(id === 'asset-hub' ? t('hub_needs_phone_access') : t('tool_needs_serve'), 'muted')];
 }
 // The hub starts in this page's language and colors with its side columns closed. Its saved settings stay as they are.
-function hubAddress(url) {
+function hubAddress(page) {
   const theme = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  return `${url}/?${new URLSearchParams({ lang: language, theme, folders: 0, details: 0 })}`;
+  return `${page}?${new URLSearchParams({ lang: language, theme, folders: 0, details: 0 })}`;
 }
 function drawTool(id) {
   const { pane, status, starting } = tools.get(id), name = say(tools.get(id).name);
   if (state.tab === id) renderToolbar();
   const page = status.running;
   if (page?.embeddable) {
-    // A loaded page is kept as it is: it may hold a review that is still being written.
-    if (pane.querySelector('iframe')?.dataset.page !== page.url) pane.replaceChildren(el('iframe', { 'data-page': page.url, src: id === 'asset-hub' ? hubAddress(page.url) : page.url, allow: 'clipboard-write; fullscreen' }));
+    // A loaded page is kept as it is: it may hold a review that is still being written. Another review only changes its address after the #.
+    const { wanted = '' } = tools.get(id), frame = pane.querySelector('iframe');
+    tools.get(id).wanted = '';
+    if (frame?.dataset.page !== page.url) {
+      const base = id === 'asset-hub' ? hubAddress(page.page) : page.url;
+      pane.replaceChildren(el('iframe', { 'data-page': page.url, 'data-base': base, src: base + wanted, allow: 'clipboard-write; fullscreen' }));
+    } else if (wanted) frame.src = frame.dataset.base + wanted;
     pane.querySelector('iframe').title = name;
     return;
   }
@@ -528,32 +576,82 @@ function drawTool(id) {
   if (pane.textContent !== content.textContent) keep(pane, () => pane.replaceChildren(content));
 }
 
-/* Overview */
-function overview() {
+/* Today: what to choose now, what waits, and where the release stands */
+async function loadReviews() {
+  if (!tools.has('asset-hub')) return;
+  let next;
+  try { next = await lookAt('reviews'); } catch { next = reviews || { running: false, items: [] }; }
+  if (JSON.stringify(next) === JSON.stringify(reviews)) return;
+  reviews = next;
+  syncRail();
+  if (state.tab === 'overview') render();
+}
+function today() {
   const found = matcher('overview');
   if (found) return searchResults(found);
-  const { design_plan: plan } = data;
-  tally(t('checks_passed', { rate: percent(plan.checks.pass, sum(Object.values(plan.checks))) || t('no_records') }));
-  const cards = attention().map(({ label, tone, total, rows, more, note }) => el('section', { class: 'card attention', 'data-tone': tone, 'data-calm': total ? null : '' },
-    div('card-head', span('big', count(total)), el('h2', {}, label), rows.length > 3 ? link(t('show_all'), ...more) : null), p(note, 'card-note'),
-    div('rows', rows.length ? rows.slice(0, 3).map(draw => draw()) : quiet(t('nothing_waiting')))));
-  const goals = plan.milestones.map(item => {
-    const checks = sumChecks(linkedPlans(item));
-    return button([span('key', item.id), span('clip', item.title.replace(/\s*→\s*(?:주|note)\s.*$/i, '')), bar(checks),
-      span('side', percent(item.progress.passed, item.progress.total) || t('none'))], 'milestone', item.id, 'row goal', { title: item.title });
-  });
-  const next = plan.status.in_progress.items.map((_, index) => entryRow('in_progress', index));
-  const work = el('section', { class: 'card half' }, div('card-head', el('h2', {}, t(statuses.in_progress)), span('caption', t('entries', { count: next.length }))),
-    p(t('now_and_next_note'), 'card-note'),
-    div('rows', next.length ? next : quiet(t('board_empty'))));
-  const hub = tools.get('asset-hub')?.status;
-  return el('div', { class: 'scroll overview', 'data-scroll': 'overview' }, hub?.address && !hub.this_pc ? div('hub-card', awayLink('asset-hub', 'card big-link'), hubNotices('hub-notices')) : null, cards,
-    el('section', { class: 'card' }, div('card-head', el('h2', {}, t('current_results')), pastFailures()),
-      p(t('current_results_note'), 'card-note'),
-      div('checks-body', bar(plan.checks, 'bar large'), legend(plan.checks))),
-    work, el('section', { class: 'card half' }, div('card-head', el('h2', {}, t('release_goals')), span('caption', t('pass_rate'))),
-      p(t('release_goals_note'), 'card-note'),
-      div('rows', goals.length ? goals : quiet(t('no_release_goals')))));
+  const { design_plan: { design, plans, schedule, milestones, status }, live_units: { units } } = data;
+  const first = (items, words) => items.length ? words(items[0]) : t('nothing_waiting');
+  const waiting = key => ({ total: status[key].count, line: first(status[key].items, item => entryParts(item.title).name), action: ['status', key] });
+  const making = units.filter(unit => unit.lane !== 'landed');
+  const tiles = [
+    { name: 'help', label: t('tile_questions'), hue: 45, ...waiting('questions') },
+    { name: 'gamepad', label: t('tile_play'), hue: 150, ...waiting('human') },
+    { name: 'hammer', label: t('tile_work'), hue: 255, ...units.length ? { total: making.length, line: first(making, unitName), action: ['tab', 'units'] } : waiting('in_progress') },
+  ];
+  const blank = !design.length && !plans.length && !schedule.length && !milestones.length && !units.length && !tiles.some(tile => tile.total);
+  const asks = data.asks && div('start-card', icon('install'), div('stack', p(t('project_asks'))), button(t('open_setup'), 'tab', 'setup', 'primary'));
+  return el('div', { class: 'scroll today', 'data-scroll': 'today' }, div('page', !blank && asks, choices(), blank
+    ? asks || div('start-card', icon('document'), div('stack', el('h2', {}, t('start_title')), p(t('start_text'), 'muted')), button(t('open_setup'), 'tab', 'setup', 'primary'))
+    : div('tiles', tiles.map(({ name, label, hue, total, line, action }) => button([el('span', { class: 'face', style: { '--hue': hue } }, icon(total ? name : 'check')),
+      span('tile-number', count(total)), span('tile-words', el('b', {}, label), span('caption clip', line))], ...action, 'tile', { 'data-calm': total ? null : '' }))), track()));
+}
+function choices() {
+  const hub = tools.get('asset-hub');
+  if (!hub) return null;
+  const { status, starting } = hub, afar = !setup.this_pc, items = reviews?.items || [];
+  // Another device opens the asset hub at its private address, so without one there is nothing to press.
+  const link = afar && status?.address ? div('hub-card', awayLink('asset-hub', 'big-link'), hubNotices('hub-notices')) : null;
+  if (afar && status && !status.address) return status.running ? null : el('section', { class: 'choose' }, calm(t('tool_off_on_pc', { name: hub.name }), 'palette'));
+  let body;
+  if (items.length && (!afar || status)) body = some('reviews', items, 4, reviewCard);
+  if (body) body = [el('div', { class: 'review-grid', 'data-count': items.length }, body[0]), body[1]];
+  else if (!reviews || !status) body = div('review-grid', Array.from({ length: 4 }, () => span('review-card waiting')));
+  else if (!reviews.running && !afar) body = div('start-card', icon('palette'), div('stack', p(t('hub_off_today'))),
+    status.can_start ? button(starting ? t('tool_starting') : t('start_tool', { name: hub.name }), 'start-hub', 'asset-hub', 'primary', { disabled: starting ? '' : null }) : button(t('see_how'), 'tab', 'asset-hub'));
+  else body = calm(t('choose_none'));
+  return el('section', { class: 'choose' }, heading(t('choose_now'), items.length ? span('caption', count(items.length)) : null), body, link);
+}
+const reviewKinds = { sound: 'wave', effect: 'star', model: 'box', image: 'palette' };
+/** A sound file's own shape: one line for each stretch of it. */
+const waveform = levels => svg('svg', { class: 'waveform', viewBox: `0 0 ${levels.length * 4} 104`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+  svg('path', { d: levels.map((level, index) => `M${index * 4 + 2} ${50 - level / 2}V${54 + level / 2}`).join('') }));
+function reviewCard(item) {
+  const { status } = tools.get('asset-hub'), title = reviewName(item), waves = item.waves.filter(wave => wave.length);
+  const address = token => `/api/reviews/picture?${new URLSearchParams({ project: current.key, file: token, width: item.pictures.length > 1 ? 320 : 640 })}`;
+  const art = item.pictures.length ? item.pictures.map(token => el('img', { src: address(token), alt: '', loading: 'lazy', decoding: 'async' }))
+    : waves.length ? waves.slice(0, 3).map(waveform) : [icon(reviewKinds[item.kind] || 'palette')];
+  const content = [el('span', { class: 'art', 'data-count': art.length, 'data-kind': item.pictures.length ? 'picture' : waves.length ? 'sound' : 'icon', 'data-icon': reviewKinds[item.kind] || 'palette' }, art,
+    item.pictures.length && item.sounds ? span('art-mark', icon('wave')) : null), span('review-words', el('b', {}, title), item.summary && item.summary !== title ? span('muted', item.summary) : null)];
+  const outside = !setup.this_pc ? status?.address : status?.running && !status.running.embeddable && status.running.page;
+  const about = [item.question, item.summary].filter(Boolean).join('\n') || title;
+  return outside ? el('a', { class: 'review-card', href: `${outside}#inbox=${encodeURIComponent(item.id)}`, target: '_blank', rel: 'noopener', title: about }, content)
+    : button(content, 'review', item.id, 'review-card', { title: about });
+}
+/** The way to the release. Only the stretch of today, the next one and the last one carry their names. */
+function track() {
+  const { schedule, milestones } = data.design_plan;
+  const names = new Map(milestones.map(item => [item.id, stretchName(docName(item))]));
+  let stops = schedule.map((item, index) => ({ when: item.when, date: item.period, name: stretchName(item.title, names), title: `${item.period} · ${item.title}`, action: ['schedule', String(index)] }));
+  if (!stops.length) {
+    const at = milestones.findIndex(({ progress: { passed, total } }) => !total || passed < total);
+    stops = milestones.map((item, index) => ({ when: index === at ? 'now' : at < 0 || index < at ? 'past' : 'later', date: '', name: names.get(item.id), title: item.title, action: ['milestone', item.id] }));
+  }
+  if (!stops.length) return null;
+  const next = stops.findIndex(stop => stop.when === 'later');
+  return el('section', { class: 'way' }, heading(t('until_release'), milestones.length ? button(t('all_goals'), 'goals', '', 'link') : null),
+    el('ol', { class: 'track', style: { '--stops': stops.length } }, stops.map((stop, index) => el('li', { 'data-when': stop.when || 'later' }, button([el('i', {}, stop.when === 'past' ? icon('check') : index === stops.length - 1 ? icon('flag') : null),
+      stop.when === 'now' ? span('now-mark', t('track_now')) : stop.date ? span('caption', stop.date) : null,
+      stop.when === 'now' || index === next || index === stops.length - 1 ? el('b', {}, stop.name) : null], ...stop.action, null, { title: stop.title, 'aria-label': stop.title })))));
 }
 const pastFailures = () => data.design_plan.past_failures ? link(t('past_failures', { count: data.design_plan.past_failures }), 'need', 'past') : null;
 function legend(checks) {
@@ -568,14 +666,14 @@ function searchResults(found) {
   const files = code.modules.flatMap(module => module.files);
   const groups = [
     [t('design_and_plans'), [...plan.design, ...plan.plans].filter(doc => found(doc.title, doc.path, doc.status)).map(doc => () => row('doc', doc.path, docTitle(doc), { key: doc.id, side: t(phases[doc.category][0]) }))],
-    [t('work_units'), live.units.filter(unit => found(unit.id, say(unit.title), unit.plan_title)).map(unit => () => row('unit', unit.id, say(unit.title), { key: unit.id, side: t(lanes[unit.lane][0]) }))],
+    [t('work_short'), live.units.filter(unit => found(unit.id, say(unit.title), unit.plan_title)).map(unit => () => row('unit', unit.id, say(unit.title), { key: unit.id, side: t(lanes[unit.lane][0]) }))],
     [t('agents'), agents.nodes.filter(agent => found(agent.id, say(agent.summary), model(agent))).map(agent => () => row('agent', agent.id, say(agent.summary), { key: agent.id }))],
     [t('code_modules'), code.modules.filter(module => found(moduleName(module.id))).map(module => () => row('module', module.id, moduleName(module.id), { side: t('lines', { count: module.loc }) }))],
     [t('code_files'), files.filter(file => found(file.name)).map(file => () => row('doc', file.path, file.name, { side: t('lines', { count: file.loc }) }))],
   ].filter(([, rows]) => rows.length);
   tally(t('found_count', { count: sum(groups.map(([, rows]) => rows.length)) }));
   if (!groups.length) return empty(t('found_nothing'));
-  return el('div', { class: 'scroll overview', 'data-scroll': 'results' }, groups.map(([title, rows]) => el('section', { class: 'card' },
+  return el('div', { class: 'scroll results', 'data-scroll': 'results' }, groups.map(([title, rows]) => el('section', { class: 'card' },
     div('card-head', el('h2', {}, title), span('caption', t('entries', { count: rows.length }))),
     div('rows', rows.slice(0, 40).map(draw => draw()), rows.length > 40 ? quiet(t('first_40')) : null))));
 }
@@ -583,12 +681,11 @@ function projectFacts() {
   const { agents, design_plan: plan, code_arch: code, live_units: live } = data;
   const { headers, cpp, loc } = code.totals;
   return [t('project'), data.project || t('at_a_glance'), [
-    el('section', { class: 'inspector-section narrow-only' }, el('h3', {}, t('source_documents')), div('actions', sourceLinks())),
+    section(t('source_documents'), div('actions', sourceLinks())),
     section(t('size'), facts([data.engine && [t('engine'), t(engines[data.engine]), true], [t('design_documents'), t('confirmed_of', { total: plan.design.length, count: plan.confirmed })], [t('plan_documents'), t('documents', { count: plan.plans.length })],
       [t('code'), t('lines', { count: loc })], [t('code_files'), headers ? t('headers_and_sources', { headers, sources: cpp }) : t('files', { count: cpp })],
       [t('agents'), t('roles_count', { count: agents.nodes.length })], [t('open_work'), t('items', { count: live.open_count }) + (data.engine === 'unreal' ? `, ${t(builds[live.build_window][0])}` : '')]])),
     section(t('reading_checklists'), el('p', { class: 'muted' }, t('reading_checklists_text'))),
-    plan.schedule.length ? section(t('until_release'), plan.schedule.map(item => div('', span('caption', item.period), p(item.title)))) : null,
   ]];
 }
 
@@ -605,14 +702,14 @@ const sorts = {
   questions: ['sort_questions', (a, b) => b.open_questions - a.open_questions],
 };
 function docTools() {
-  const plans = state.docKind === 'plans';
+  const plans = state.docKind === 'plans', named = (name, text) => [icon(name), text];
   const categories = data ? new Set(data.design_plan[state.docKind].map(doc => doc.category)) : [];
   return [searchBox(t('search_docs')),
     segments('doc-kind', t('document_kind'), [['plans', t('plans')], ['design', t('design')]], state.docKind),
+    segments('layout', t('layout'), [['cards', ...named('grid', t('layout_cards'))], ['table', ...named('checkList', t('layout_table'))]], state.layout), folded(
     picker('category', t('document_status'), [['', t('every_status')], ...Object.keys(phases).filter(phase => categories.has?.(phase)).map(phase => [phase, t(phases[phase][0])])]),
     picker('need', t('to_check'), [['', t('to_check_all')], ...Object.entries(needs[state.docKind]).map(([id, label]) => [id, t(label)])]),
-    picker('sort', t('sort'), (plans ? ['id', 'fail', 'left', 'rate'] : ['id', 'questions']).map(id => [id, t(sorts[id][0])])),
-    segments('layout', t('layout'), [['table', t('layout_table')], ['board', t('layout_board')]], state.board ? 'board' : 'table')];
+    picker('sort', t('sort'), (plans ? ['id', 'fail', 'left', 'rate'] : ['id', 'questions']).map(id => [id, t(sorts[id][0])])))];
 }
 function docsView() {
   const all = data.design_plan[state.docKind];
@@ -632,14 +729,14 @@ function docsView() {
   const groups = Map.groupBy ? Map.groupBy(docs, doc => doc.category) : docs.reduce((map, doc) => map.set(doc.category, [...map.get(doc.category) || [], doc]), new Map());
   const order = Object.keys(phases);
   const ordered = [...groups].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
-  if (state.board) return el('div', { class: 'board', 'data-scroll': 'docs-board' }, ordered.map(([phase, items]) => lane(t(phases[phase][0]), phases[phase][1], items.map(doc =>
-    button([span('pick-head', span('mono', doc.id), docMarks(doc)), el('b', {}, docTitle(doc)), plans ? bar(doc.checks) : null,
-      plans ? span('caption', planCount(doc)) : null], 'doc', doc.path, 'pick')))));
+  // What was asked for is shown even in a group that is folded otherwise.
+  const narrowed = !!(found || state.category || state.need);
+  if (state.layout === 'cards') return docCards(docs, ordered, narrowed);
   return el('div', { class: 'scroll', 'data-scroll': `docs-${state.docKind}` }, el('table', { class: 'data docs' },
     el('thead', {}, el('tr', {}, [['key', t('number')], ['', t('document')], plans && ['progress', t('checklist')], ['marks', t('to_check')], ['links', t('links')]].filter(Boolean)
       .map(([name, text]) => el('th', { scope: 'col', class: name }, text)))),
     ordered.map(([phase, items]) => {
-      const open = !state.folded.has(phase) || !!found;
+      const open = !state.folded.has(phase) || narrowed;
       return el('tbody', {}, el('tr', { class: 'group' }, el('th', { colspan: plans ? 5 : 4, scope: 'rowgroup' },
         button([icon('chevron'), el('i', { class: 'status-dot', 'data-tone': phases[phase][1] }), t(phases[phase][0]), el('small', {}, count(items.length))], 'fold', phase, 'group-toggle', { 'aria-expanded': open }))),
         open ? items.map(doc => el('tr', { 'data-action': 'doc', 'data-value': doc.path },
@@ -652,41 +749,73 @@ function docsView() {
           el('td', { class: 'links' }, doc.links.length || ''))) : null);
     })));
 }
+function docCards(docs, ordered, narrowed) {
+  const plans = state.docKind === 'plans', { status } = data.design_plan;
+  const grid = (key, items, size) => { const [shown, more] = some(`${state.docKind}-${key}`, items, size, docCard); return [div('doc-grid', shown), more]; };
+  const sections = [];
+  if (narrowed) sections.push(el('section', {}, grid('found', docs, 24)));
+  else {
+    // Under way: marked so itself, named on the status board, or the plan of work that is open now.
+    const busy = new Set([...status.in_progress.items.flatMap(item => item.links), ...data.live_units.units.map(unit => unit.plan_path)]);
+    const now = plans ? docs.filter(doc => !doc.past && (doc.category === 'active' || busy.has(doc.path))) : [];
+    if (now.length) sections.push(el('section', {}, heading(t('plans_now'), span('caption', count(now.length))), grid('now', now, 12)));
+    for (const [phase, all] of ordered) {
+      const items = all.filter(doc => !now.includes(doc)), open = !state.folded.has(phase);
+      if (items.length) sections.push(el('section', {}, button([icon('chevron'), t(phases[phase][0]), el('small', {}, count(items.length))], 'fold', phase, 'group-toggle', { 'aria-expanded': open }),
+        open ? grid(phase, items, plans ? 6 : 12) : null));
+    }
+  }
+  return el('div', { class: 'scroll', 'data-scroll': `docs-${state.docKind}` }, div('page doc-cards',
+    el('nav', { class: 'page-links', 'aria-label': t('source_documents') }, link(t(plans ? 'check_results' : 'open_questions'), 'aside', ''), sourceLinks()), sections));
+}
+const docCard = doc => button([coverOf(doc), doc.checks ? ring(doc.checks) : doc.open_questions ? chip(t('questions_short', { count: doc.open_questions }), 'warn') : null, el('b', {}, docName(doc))],
+  'doc', doc.path, 'doc-card', { title: doc.title, 'data-past': doc.past ? '' : null });
 const tierOf = doc => { const id = tiers[/\b(full|lite|fix|spike)\b/.exec(doc.tier)?.[1]]; return id && t(id); };
 const planCount = doc => doc.total ? t('rows_passed', { passed: doc.checks.pass, total: doc.total, rate: percent(doc.checks.pass, doc.total) }) : t('no_checklist');
 const docMarks = doc => span('actions', doc.checks?.fail ? doc.past ? chip(t('failed_then', { count: doc.checks.fail })) : chip(t('failed_short', { count: doc.checks.fail }), 'bad') : null,
   doc.checks?.human ? chip(t('human_short', { count: doc.checks.human }), doc.past ? null : 'info') : null, doc.open_questions ? chip(t('questions_short', { count: doc.open_questions }), 'warn') : null);
-function lane(title, tone, items) {
-  return el('section', { class: 'lane' }, el('h2', { class: 'lane-head' }, el('i', { class: 'status-dot', 'data-tone': tone }), title, el('span', {}, count(items.length))),
-    el('div', { class: 'lane-items', 'data-scroll': `lane-${title}` }, items.length ? items : quiet(t('none'))));
-}
 function docsFacts() {
   const plan = data.design_plan;
   if (state.docKind === 'plans') return [t('plans'), t('current_checklists'), [section(null, bar(plan.checks, 'bar large'), legend(plan.checks), pastFailures()),
-    section(t('most_failed_plans'), attention()[2].rows.slice(0, 12).map(draw => draw()))]];
+    section(t('reading_checklists'), p(t('current_results_note'), 'muted'), el('p', { class: 'muted' }, t('reading_checklists_text'))),
+    section(t('most_failed_plans'), failedPlans().slice(0, 12).map(plan => row('doc', plan.path, docTitle(plan), { key: plan.id, side: t('items', { count: plan.checks.fail }), title: plan.title })))]];
   const asked = plan.design.filter(doc => doc.open_questions);
   return [t('design'), t('open_questions'), asked.length ? asked.map(doc => section(link(doc.title, 'doc', doc.path), el('ul', { class: 'stack' }, doc.questions.map(text => el('li', {}, text)))))
     : [section(null, quiet(t('no_open_questions')))]];
 }
 
-/* Work units */
+/* Work: where each piece stands on its way into a build */
+function unitName(unit) {
+  const title = say(unit.title), name = title === unit.id ? title : docName({ id: unit.plan_id || unit.id, title }), plan = documents.get(unit.plan_path);
+  // One short word, such as "Body", says nothing without what it belongs to.
+  return name.length > 4 || !plan || docName(plan).includes(name) ? name : `${docName(plan)} · ${name}`;
+}
 function unitsView() {
   const { units, units_path: folder } = data.live_units;
   const found = matcher('units');
   const shown = found ? units.filter(unit => found(unit.id, say(unit.title), unit.plan_id, unit.plan_title, ...unit.owned, ...unit.claims)) : units;
-  tally(t('shown_of', { shown: shown.length, total: units.length }));
+  tally(found ? t('shown_of', { shown: shown.length, total: units.length }) : '');
   if (!units.length) return empty(t('no_units', { folder }));
-  return el('div', { class: 'board', 'data-scroll': 'units' }, Object.entries(lanes).map(([key, [title, tone]]) => lane(t(title), tone, shown.filter(unit => unit.lane === key).map(unit => {
-    const errors = unit.check_counts.errors;
-    return button([span('pick-head', span('mono clip', unit.id), unit.blocked_by.length ? chip(t('waits_for_work'), 'warn') : null), el('b', {}, say(unit.title)),
-      span('caption', say(unit.stage)), span('actions', errors ? chip(t('errors_short', { count: errors }), 'bad') : null,
-        key === 'landed' && unit.review.verdict === 'FAIL' ? stamp(verdicts.FAIL) : null,
-        span('caption', t('unit_counts', { files: unit.owned.length + unit.claims.length, checks: unit.checks.length })))], 'unit', unit.id, 'pick', { title: say(unit.title) });
-  }))));
+  const of = key => shown.filter(unit => unit.lane === key), keys = Object.keys(flow);
+  const full = keys.find(key => of(key).length);
+  const at = state.lane && (!found || of(state.lane).length) ? state.lane : full || 'open';
+  const [cards, more] = some(`work-${at}`, of(at), 12, unitCard);
+  return el('div', { class: 'scroll work', 'data-scroll': 'units' }, div('page',
+    el('div', { class: 'flow', role: 'group', 'aria-label': t('work_flow') }, keys.map(key => button([el('span', { class: 'face', 'data-tone': lanes[key][1] }, icon(flow[key][1])), span('flow-number', count(of(key).length)), el('b', {}, t(flow[key][0]))],
+      'lane', key, null, { 'aria-pressed': key === at, 'data-calm': of(key).length ? null : '' }))),
+    cards.length ? div('unit-grid', cards) : calm(t('none')), more));
+}
+function unitCard(unit) {
+  const plan = documents.get(unit.plan_path), name = unitName(unit), { errors } = unit.check_counts;
+  return button([coverOf(plan || { subject: 'tool' }, 320), span('unit-words', el('b', {}, name), plan && !name.startsWith(docName(plan)) ? span('caption clip', docName(plan)) : null,
+    errors || unit.blocked_by.length || unit.lane === 'landed' && unit.review.verdict === 'FAIL' ? span('actions', errors ? chip(t('errors_short', { count: errors }), 'bad') : null, unit.blocked_by.length ? chip(t('waits_for_work'), 'warn') : null,
+      unit.lane === 'landed' && unit.review.verdict === 'FAIL' ? stamp(verdicts.FAIL) : null) : null)], 'unit', unit.id, 'unit-card', { title: `${unit.id} · ${say(unit.title)}` });
 }
 function nextWork() {
-  const items = data.design_plan.status.in_progress.items;
-  return [t('status_board'), t(statuses.in_progress), [section(null, items.length ? div('files', items.map((_, index) => entryRow('in_progress', index))) : quiet(t('board_empty')))]];
+  const { items } = data.design_plan.status.in_progress;
+  return [t('status_board'), t(statuses.in_progress[0]), [
+    section(t('work_flow'), el('dl', { class: 'terms' }, Object.values(flow).map(([name, , help]) => [el('dt', {}, t(name)), el('dd', {}, t(help))]).flat())),
+    section(t(statuses.in_progress[0]), quiet(t('now_and_next_note')), items.length ? div('files', items.map((_, index) => entryRow('in_progress', index))) : quiet(t('board_empty')))]];
 }
 
 /* Taste log. The project's taste tool owns the records; this page only shows them and passes on choices. */
@@ -702,7 +831,7 @@ const dayOf = at => at.length === 10 ? at : localDay.format(new Date(at));
 const momentOf = at => at.length === 10 ? dayName(new Date(`${at}T00:00`))
   : `${dayName(new Date(at))} ${formatter(Intl.DateTimeFormat, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at))}`;
 const taste = { view: null, error: null, turn: Promise.resolve() };
-const tasteApi = change => projectApi('/api/taste', {}, change && post({ change }));
+const tasteApi = change => change ? projectApi('/api/taste', {}, post({ change })) : lookAt('taste');
 const mediaUrl = (item, width) => `/api/taste/media?${new URLSearchParams({ project: current.key, file: item.file, ...width && { width } })}`;
 const pickedOptions = record => record.options.filter(option => record.picked.includes(option.key));
 const plain = text => text.replace(/\s+/g, ' ');
@@ -734,14 +863,14 @@ function tasteTools() {
   const kinds = segments('taste-kind', t('view_as'), [['records', t('records')], ['rules', t('rules')]], state.tasteKind);
   const recording = setup.this_pc && el('label', { class: 'toggle', title: t('taste_pause_help') },
     el('input', { id: 'taste-recording', type: 'checkbox', checked: paused ? null : '' }), paused ? t('taste_paused') : t('taste_recording'));
-  if (state.tasteKind === 'rules') return [searchBox(t('search_rules')), kinds, picker('ruleState', t('rule_state'), [['', t('every_status')], ...Object.entries(ruleStates).map(([id, [label]]) => [id, t(label)])]), recording];
+  if (state.tasteKind === 'rules') return [searchBox(t('search_rules')), kinds, folded(picker('ruleState', t('rule_state'), [['', t('every_status')], ...Object.entries(ruleStates).map(([id, [label]]) => [id, t(label)])]), recording)];
   const projects = [...new Set(records.map(record => record.project))].sort(byId);
-  return [searchBox(t('search_records')), kinds,
+  return [searchBox(t('search_records')), kinds, folded(
     picker('area', t('area'), [['', t('every_area')], ...domains.map(name => [name, name]), ['none', t('no_area')]]),
     projects.length > 1 && picker('tasteProject', t('project'), [['', t('every_project')], ...projects.map(name => [name, name])]),
     picker('source', t('source'), [['', t('every_source')], ...Object.entries(sources).map(([id, label]) => [id, t(label)])]),
     picker('verdict', t('verdict'), [['', t('every_verdict')], ...Object.entries(judgements).map(([id, [label]]) => [id, t(label)])]),
-    picker('tasteMark', t('mark'), [['', t('every_record')], ['weak', t('weak_only')], ['strong', t('without_weak')], ['media', t('with_media')], ['edited', t('corrected_records')], ['aside', t('aside_records')]]), recording];
+    picker('tasteMark', t('mark'), [['', t('every_record')], ['weak', t('weak_only')], ['strong', t('without_weak')], ['media', t('with_media')], ['edited', t('corrected_records')], ['aside', t('aside_records')]]), recording)];
 }
 function tasteView() {
   if (!taste.view) return taste.error ? empty(taste.error.message, button(t('read_again'), 'taste-reload')) : empty(t('taste_reading'));
@@ -762,15 +891,21 @@ function recordsView() {
       ...record.options.map(option => option.label), ...Object.values(record.option_notes || {}))));
   tally(t('records_shown', { shown: shown.length, total: records.length }));
   if (!shown.length) return empty(records.length ? t('no_matching_records') : t('no_taste_yet'), records.length ? button(t('clear_filters'), 'clear') : null);
-  const days = new Map();
-  for (const record of shown) days.set(dayOf(record.at), [...days.get(dayOf(record.at)) || [], record]);
-  return el('div', { class: 'scroll taste-list', 'data-scroll': 'taste' }, [...days].map(([day, items]) => el('section', {},
-    el('h2', { class: 'taste-day' }, dayName(new Date(`${day}T00:00`)), span('caption', t('entries', { count: items.length }))), items.map(recordRow))));
+  const [cards, more] = some('taste', shown, 24, recordCard);
+  return el('div', { class: 'scroll', 'data-scroll': 'taste' }, div('page', div('wall', cards), more));
+}
+const pictureOf = record => record.media.find(item => item.kind === 'image' && item.file);
+const soundsOf = record => record.media.filter(item => item.kind === 'sound').length;
+/** One answer on the wall: its picture, or its words where there is none, and a dot for the verdict. */
+function recordCard(record) {
+  const { words, notes } = record, picture = pictureOf(record), [verdict, tone] = setAside[record.state] || judgements[record.status || 'none'];
+  const said = plain(words.join(' / ')), text = said || plain(pickedOptions(record).map(option => option.label).join(' / ') || record.reading || notes.join(' / ') || record.subject);
+  return button([picture ? span('wall-art', el('img', { src: mediaUrl(picture, 320), alt: '', loading: 'lazy', decoding: 'async' })) : null,
+    span('wall-words', el(said ? 'q' : 'span', {}, text), span('wall-foot', el('i', { class: 'status-dot', 'data-tone': tone }), span('screen-reader', t(verdict)), !picture && soundsOf(record) ? icon('wave') : null, span('caption clip', plain(record.subject))))],
+  'taste', record.id, 'wall-card', { title: `${dayName(new Date(`${dayOf(record.at)}T00:00`))} · ${t(verdict)}\n${text}`, 'data-aside': setAside[record.state] ? '' : null, 'data-quote': picture ? null : '' });
 }
 function recordRow(record) {
-  const { words, notes } = record, chosen = pickedOptions(record);
-  const picture = record.media.find(item => item.kind === 'image' && item.file);
-  const sounds = record.media.filter(item => item.kind === 'sound').length;
+  const { words, notes } = record, chosen = pickedOptions(record), picture = pictureOf(record), sounds = soundsOf(record);
   return button([picture ? el('img', { src: mediaUrl(picture, 320), alt: '', loading: 'lazy', decoding: 'async' }) : null,
     span('taste-text', words.length ? el('q', {}, plain(words.join(' / '))) : null,
       chosen.length ? span(words.length ? 'taste-pick caption' : 'taste-pick', el('small', {}, t('picked')), plain(chosen.map(option => option.label).join(' / '))) : null,
@@ -788,17 +923,15 @@ function rulesView() {
   const total = id => rules.filter(rule => rule.state === id).length;
   tally(t('rules_tally', { confirmed: total('confirmed'), draft: total('draft') }));
   if (!shown.length) return empty(rules.length ? t('no_matching_rules') : t('no_rules_yet'), rules.length ? button(t('clear_filters'), 'clear') : null);
-  const areas = new Map();
-  for (const rule of shown) areas.set(rule.area, [...areas.get(rule.area) || [], rule]);
-  return el('div', { class: 'scroll', 'data-scroll': 'rules' }, setup.this_pc ? null : div('card-note', readOnly()), el('table', { class: 'data rules' },
-    el('thead', {}, el('tr', {}, [t('rule'), t('status'), setup.this_pc && t('decide')].filter(Boolean).map((name, index) => el('th', { scope: 'col', class: ['', 'state', 'decide'][index] }, name)))),
-    [...areas].map(([area, items]) => el('tbody', {}, el('tr', { class: 'group' }, el('th', { colspan: setup.this_pc ? 3 : 2, scope: 'rowgroup' }, area || t('no_area'), el('small', {}, count(items.length)))),
-      items.map(rule => el('tr', {},
-        el('td', {}, p(rule.text), rule.evidence.length ? button(t('see_evidence', { count: rule.evidence.length }), 'rule', rule.key, 'link caption') : null),
-        el('td', { class: 'state' }, rule.state ? stamp(ruleStates[rule.state]) : quiet(t('for_reference'))),
-        !setup.this_pc ? null : el('td', { class: 'decide' }, rule.state === 'draft' ? span('actions', button(t('confirm_rule'), 'rule-confirmed', rule.key, 'primary'), button(t('rule_rejected'), 'rule-rejected', rule.key))
-          : rule.state ? button(t('back_to_draft'), 'rule-draft', rule.key, 'link') : null)))))));
+  // A draft waits for the person's word, so it comes first.
+  const order = ['draft', '', 'confirmed', 'rejected'];
+  const [cards, more] = some('rules', [...shown].sort((a, b) => order.indexOf(a.state || '') - order.indexOf(b.state || '')), 8, ruleCard);
+  return el('div', { class: 'scroll', 'data-scroll': 'rules' }, div('page', setup.this_pc ? null : readOnly(), div('rule-grid', cards), more));
 }
+const ruleCard = rule => el('section', { class: 'rule-card' }, div('rule-head', span('eyebrow', rule.area || t('no_area')), rule.state ? stamp(ruleStates[rule.state]) : quiet(t('for_reference'))),
+  button(rule.text, 'rule', rule.key, 'rule-text', { title: rule.text }),
+  !setup.this_pc || !rule.state ? null : div('actions', rule.state === 'draft' ? [button(t('confirm_rule'), 'rule-confirmed', rule.key, 'primary'), button(t('rule_rejected'), 'rule-rejected', rule.key)]
+    : button(t('back_to_draft'), 'rule-draft', rule.key, 'link')));
 function tasteFacts() {
   if (!taste.view) return [t('taste'), t('taste_log'), [section(null, quiet(t('taste_about_later')))]];
   const { records, rules } = taste.view;
@@ -876,7 +1009,7 @@ const fileRows = files => div('files', files.map(file => button([span('mono clip
 function codeView() {
   if (!data.code_arch.modules.length) return empty(t('no_code_in', { folders: data.code_arch.folders }));
   return [el('div', { id: 'graph', class: 'stage' }),
-    div('stage-foot', span('', el('i'), t('selected_reads')), span('', el('i', { class: 'in' }), t('reads_selected')), el('span', { id: 'edge-state' }),
+    div('stage-foot', graph.module ? [span('', el('i'), t('selected_reads')), span('', el('i', { class: 'in' }), t('reads_selected'))] : null, el('span', { id: 'edge-state' }),
       el('div', { class: 'zoom', role: 'group', 'aria-label': t('map_zoom'), title: t('map_zoom_help') }, iconButton('zoomOut', t('zoom_out'), 'zoom', 'out'), iconButton('zoomIn', t('zoom_in'), 'zoom', 'in'), iconButton('fit', t('zoom_fit'), 'zoom', 'fit')))];
 }
 const visibleModules = () => data.code_arch.modules.filter(module => state.tests || !isTests(module.id));
@@ -959,12 +1092,12 @@ function drawGraph() {
   const between = (source, target) => edges.find(edge => edge.source === source && edge.target === target)?.count;
   const nodes = [...places.values()].map(({ module, x, y }) => {
     const name = moduleName(module.id);
-    const reads = between(graph.module, module.id), read = between(module.id, graph.module);
-    const stat = state.around && module.id !== graph.module ? [reads && t('is_read', { count: reads }), read && t('reads', { count: read })].filter(Boolean).join(' · ')
+    const reads = between(graph.module, module.id), read = between(module.id, graph.module), near = state.around && module.id !== graph.module;
+    const stat = near ? [reads && t('is_read', { count: reads }), read && t('reads', { count: read })].filter(Boolean).join(' · ')
       : t('module_size', { files: module.headers + module.cpp, lines: module.loc });
     return svg('g', { class: 'node', transform: `translate(${x} ${y})`, tabindex: 0, role: 'button', 'aria-label': `${name}, ${stat}`, 'data-action': 'module', 'data-value': module.id },
-      svg('title', {}, name), svg('rect', { x: -nodeWidth / 2, y: -nodeHeight / 2, width: nodeWidth, height: nodeHeight, rx: 8 }),
-      svg('text', { y: -2, class: 'name' }, name.length > longest ? `${name.slice(0, longest - 1)}…` : name), svg('text', { y: 13, class: 'stat' }, stat));
+      svg('title', {}, `${name}, ${stat}`), svg('rect', { x: -nodeWidth / 2, y: -nodeHeight / 2, width: nodeWidth, height: nodeHeight, rx: 8 }),
+      svg('text', { y: near ? -2 : 4, class: 'name' }, name.length > longest ? `${name.slice(0, longest - 1)}…` : name), near ? svg('text', { y: 13, class: 'stat' }, stat) : '');
   });
   const chart = svg('svg', { role: 'group', 'aria-label': t('module_map') }, svg('g', { id: 'graph-group' }, svg('g', { 'aria-hidden': 'true' }, ...lines.map(item => item.line)), ...nodes));
   graph.light = id => {
@@ -1041,6 +1174,9 @@ function fitGraph() {
 }
 
 /* Agent roles */
+const roleOf = id => { const name = id.toLowerCase(); return roles[id === data.agents.root ? 'lead' : Object.keys(roles).find(role => name === role || name.endsWith(`-${role}`))]; };
+const roleName = id => { const role = roleOf(id); return role ? t(role[0]) : id; };
+const face = id => { const [, name, hue] = roleOf(id) || ['', 'person', 265]; return el('span', { class: 'face', style: { '--hue': hue } }, icon(name)); };
 function agentsView() {
   const { nodes, root: leadId, pipeline } = data.agents;
   const found = matcher('agents');
@@ -1048,16 +1184,19 @@ function agentsView() {
   const shown = nodes.filter(agent => (!found || found(agent.id, say(agent.summary), model(agent), agent.model, ...agent.tools || [], ...agent.mcp || []))
     && (!state.grant || (state.grant === 'mcp' ? agent.mcp?.length : agent.tools?.some(tool => groupOf(tool) === state.grant))));
   tally(t('roles_shown', { shown: shown.length, total: nodes.length }));
-  const steps = el('div', { class: 'flow', role: 'group', 'aria-label': t('making_order') }, pipeline.map((stage, index) => button([el('i', {}, index + 1), el('b', {}, say(stage.title)),
-    span('caption clip', stage.agent)], 'agent', stage.agent, null, { title: say(stage.summary) })));
-  if (!shown.length) return [steps, empty(t('no_matching_roles'), button(t('clear_filters'), 'clear'))];
+  const steps = el('div', { class: 'flow', role: 'group', 'aria-label': t('making_order') }, pipeline.map(stage => button([face(stage.agent), el('b', {}, say(stage.title)),
+    roleName(stage.agent) === say(stage.title) ? null : span('caption clip', roleName(stage.agent))], 'agent', stage.agent, null, { title: say(stage.summary) })));
+  const table = button(t('permission_table'), 'matrix', '', 'link', { 'aria-pressed': state.matrix });
+  if (!shown.length) return [empty(t('no_matching_roles'), button(t('clear_filters'), 'clear'))];
+  if (!state.matrix) return el('div', { class: 'scroll', 'data-scroll': 'agents' }, div('page', found ? null : steps, heading(t('all_roles'), table),
+    div('role-grid', shown.map(agent => button([face(agent.id), span('tile-words', el('b', {}, roleName(agent.id)), roleOf(agent.id) ? span('caption clip', agent.id === leadId ? 'Lead' : agent.id) : null)], 'agent', agent.id, 'role-card', { title: say(agent.summary) })))));
   const used = [...new Set(nodes.flatMap(agent => agent.tools || []))];
   const groups = grants.map(([id, label, , tone]) => ({ label: t(label), tone, tools: used.filter(tool => groupOf(tool) === id) })).filter(group => group.tools.length);
   const tools = groups.flatMap(group => group.tools.map((tool, index) => ({ tool, tone: group.tone, first: index === 0 })));
   const mark = (tool, has) => el('td', { class: `tool${tool.first ? ' edge' : ''}`, title: has ? tool.tool : null },
     has ? el('i', { class: 'grant', 'data-tone': tool.tone }) : el('i', { class: 'none' }), span('screen-reader', has ? t('yes') : t('no')));
   const list = values => values?.length ? values.map(value => chip(value)) : span('caption', values ? t('none') : t('session_settings'));
-  return [steps, el('div', { class: 'scroll', 'data-scroll': 'agents' }, el('table', { class: 'data matrix' },
+  return [div('page-links', table), el('div', { class: 'scroll', 'data-scroll': 'matrix' }, el('table', { class: 'data matrix' },
     el('thead', {}, el('tr', {}, el('th', { class: 'role', rowspan: 2, scope: 'col' }, t('role')), groups.map(group => el('th', { scope: 'colgroup', colspan: group.tools.length }, group.label)),
       ['MCP', t('can_delegate_to'), t('model')].map(text => el('th', { class: 'edge', rowspan: 2, scope: 'col' }, text))),
     el('tr', { class: 'names' }, tools.map(tool => el('th', { class: `tool${tool.first ? ' edge' : ''}`, scope: 'col' }, el('span', {}, tool.tool))))),
@@ -1074,7 +1213,7 @@ function flowFacts() {
 }
 
 /* Detail panel */
-const previewActions = path => div('actions', setup.this_pc && button(t('open_in_tern'), 'tern', path, 'primary'), button(t('copy_path'), 'copy', path));
+const previewActions = path => div('actions', setup.this_pc && button(t('open_in_tern'), 'tern', path), button(t('copy_path'), 'copy', path));
 const linkedDocs = paths => paths.length ? div('files', paths.map(path => row('doc', path, documents.has(path) ? docTitle(documents.get(path)) : path, { key: documents.get(path)?.id, title: path })))
   : quiet(t('no_linked_documents'));
 const pathRow = path => /\.(h|hh|hpp|hxx|c|cc|cpp|cxx|cs|gd|gdshader|md)$/.test(path) ? button(span('mono clip', path), 'doc', path, 'row', { title: path }) : div('row', el('span', { class: 'mono clip', title: path }, path));
@@ -1084,8 +1223,11 @@ const details = {
   agent(id) {
     const agent = data.agents.nodes.find(node => node.id === id);
     if (!agent) return null;
-    return [t('agent'), id === data.agents.root ? 'Lead' : id, [
-      section(null, p(say(agent.summary)), agent.path ? previewActions(agent.path) : null, agent.path ? p(agent.path, 'mono caption') : null),
+    const can = grants.slice(0, 5).map(([, label, pattern]) => [t(label), agent.tools?.some(tool => pattern.test(tool))]);
+    return [id === data.agents.root ? 'Lead' : id, roleName(id), [
+      section(null, div('role-head', face(id), p(say(agent.summary)))),
+      section(t('can_do'), agent.tools?.length ? el('ul', { class: 'can' }, can.map(([label, yes]) => el('li', { 'data-tone': yes ? 'good' : null }, icon(yes ? 'check' : 'close'), label, span('screen-reader', yes ? t('yes') : t('no'))))) : quiet(agent.tools ? t('not_in_role_file') : t('follows_session'))),
+      el('details', { class: 'more-details' }, el('summary', {}, t('full_details')), agent.path ? section(null, previewActions(agent.path), p(agent.path, 'mono caption')) : null,
       section(t('permissions'), facts([
         [t('allowed_tools'), agent.tools === null ? t('follows_session') : agent.tools.length ? div('actions', agent.tools.map(tool => chip(tool, grants.find(([, , pattern]) => pattern.test(tool))[3]))) : t('not_in_role_file'), true],
         [t('mcp_connections'), agent.mcp === null ? t('follows_session') : agent.mcp.join(', ') || t('none')],
@@ -1094,7 +1236,12 @@ const details = {
       section(t('can_delegate_to'), agent.spawns.length ? div('actions', agent.spawns.map(target => button(target, 'agent', target))) : quiet(t('none'))),
       section(t('skills_loaded'), agent.skills.length ? div('actions', agent.skills.map(skill => chip(skill))) : quiet(t('not_in_role_file'))),
       agent.description ? section(t('listed_description'), p(agent.description, 'muted')) : null,
-      section(t('role_instructions'), el('pre', {}, agent.prompt), agent.prompt_truncated ? quiet(t('instructions_cut')) : null)]];
+      section(t('role_instructions'), el('pre', {}, agent.prompt), agent.prompt_truncated ? quiet(t('instructions_cut')) : null))]];
+  },
+  goals() {
+    const { milestones } = data.design_plan;
+    return [t('roadmap'), t('release_goals'), [section(null, quiet(t('release_goals_note')), div('files', milestones.map(item => row('milestone', item.id, docName(item),
+      { key: item.id, side: percent(item.progress.passed, item.progress.total) || t('none'), title: item.title }))))]];
   },
   milestone(id) {
     const item = data.design_plan.milestones.find(entry => entry.id === id);
@@ -1104,16 +1251,21 @@ const details = {
       section(t('linked_checklists'), bar(checks, 'bar large'), quiet(asSummary(checks) || t('no_checklist_records'))),
       item.details.map(detail => section(detail.label, p(detail.text, 'muted'))), section(t('linked_documents'), linkedDocs(item.links))].flat()];
   },
-  schedule() {
-    return [t('roadmap'), t('until_release'), data.design_plan.schedule.map(item => section(item.period, p(item.title), p(item.parallel, 'muted'), item.links.length ? linkedDocs(item.links) : null))];
+  // One stretch, or all of them when none is named.
+  schedule(index) {
+    const { schedule } = data.design_plan, one = schedule[index];
+    if (index && !one) return null;
+    return [t('roadmap'), one ? one.period : t('until_release'), [...(one ? [one] : schedule).map(item => section(one ? null : item.period, p(item.title), item.parallel ? p(item.parallel, 'muted') : null, item.links.length ? linkedDocs(item.links) : null)),
+      one && section(null, div('actions', button(t('whole_schedule'), 'schedule', '')))]];
   },
   status(key) {
-    return [t('status_board'), t(statuses[key]), [section(null, div('files', data.design_plan.status[key].items.map((_, index) => entryRow(key, index))))]];
+    const { items } = data.design_plan.status[key], [title, note] = statuses[key];
+    return [t('status_board'), t(title), [section(null, quiet(t(note)), items.length ? div('files', items.map((_, index) => entryRow(key, index))) : quiet(t('nothing_waiting')))]];
   },
   entry(value) {
     const [key, index] = value.split(':');
     const item = data.design_plan.status[key].items[index];
-    return item && [t('status_board'), t(statuses[key]), [section(null, p(item.title), item.detail.map(text => p(text, 'muted'))), item.links.length ? section(t('linked_documents'), linkedDocs(item.links)) : null]];
+    return item && [t('status_board'), t(statuses[key][0]), [section(null, p(item.title), item.detail.map(text => p(text, 'muted'))), item.links.length ? section(t('linked_documents'), linkedDocs(item.links)) : null]];
   },
   module(id) {
     const module = data.code_arch.modules.find(item => item.id === id);
@@ -1133,8 +1285,8 @@ const details = {
     if (!unit) return null;
     const { review } = unit;
     const paths = list => list.length ? div('files', list.map(pathRow)) : quiet(t('none'));
-    return [unit.plan_id ? t('work_unit_of', { plan: unit.plan_id }) : t('work_unit'), unit.id, [
-      section(null, say(unit.title) !== unit.id ? el('strong', {}, say(unit.title)) : null, div('actions', stamp(lanes[unit.lane]), stamp(verdicts[review.verdict])),
+    return [unit.plan_id ? `${unit.plan_id} · ${unit.id}` : unit.id, unitName(unit), [
+      section(null, say(unit.title) !== unitName(unit) ? p(say(unit.title)) : null, div('actions', stamp(lanes[unit.lane]), t(verdicts[review.verdict][0]) === t(lanes[unit.lane][0]) ? null : stamp(verdicts[review.verdict])),
         p(say(unit.stage), 'muted'), p(unit.summary.map(say).join(' ')), unit.note ? quiet(t('note', { text: unit.note })) : null),
       unit.blocked_by.length ? section(t('do_first'), unit.blocked_by.map(text => p(text))) : null,
       unit.plan_path ? section(t('its_plan'), linkedDocs([unit.plan_path])) : null,
@@ -1147,20 +1299,33 @@ const details = {
   },
   doc(path) {
     const doc = documents.get(path);
-    const text = section(null, quiet(t('reading_file')));
+    const text = section(null, quiet(t('reading_file'))), tail = doc && docTail(doc), cover = doc?.cover;
     loadDoc(path, text, ++detailRequest);
-    return [doc ? t(doc.checks ? 'plan_with_status' : 'design_with_status', { status: t(phases[doc.category][0]) }) : t('file'), doc?.title || path.split('/').at(-1), [
-      section(null, previewActions(path), p(path, 'mono caption')),
-      doc && (doc.status || doc.checks) ? section(t('status'), doc.status ? p(doc.status) : null, doc.checks ? bar(doc.checks, 'bar large') : null, doc.checks ? quiet(asSummary(doc.checks) || t('no_checklist_records')) : null) : null,
-      doc?.links.length ? section(null, el('details', {}, el('summary', {}, t('linked_documents_count', { count: doc.links.length })), linkedDocs(doc.links))) : null, text]];
+    return [doc ? t(doc.checks ? 'plan_with_status' : 'design_with_status', { status: t(phases[doc.category][0]) }) : t('file'), doc ? docName(doc) : path.split('/').at(-1), [
+      doc && el('section', { class: 'doc-top' }, cover ? button(coverOf(doc), 'picture', docPicture(path, cover.name, cover.stamp), 'doc-cover', { title: t('see_larger') }) : coverOf(doc),
+        div('stack', tail ? el('p', { class: 'doc-lead' }, tail) : null, doc.total ? div('actions', ring(doc.checks), span('caption', planCount(doc))) : null)),
+      el('section', { class: 'inspector-section doc-tools' }, div('actions', setup.this_pc && button(t('open_in_tern'), 'tern', path), button(t('open_all'), 'unfold', '', null, { hidden: '' })),
+        el('details', {}, el('summary', {}, t('status_and_file')), div('stack', doc?.status ? p(doc.status) : null, el('div', { id: 'doc-facts', class: 'stack' }), doc?.checks ? [bar(doc.checks, 'bar large'), quiet(asSummary(doc.checks) || t('no_checklist_records'))] : null,
+          div('actions', button(t('copy_path'), 'copy', path)), p(path, 'mono caption'), doc?.links.length ? [el('h3', {}, t('linked_documents_count', { count: doc.links.length })), linkedDocs(doc.links)] : null))),
+      doc?.questions?.length ? section(t('open_questions'), el('ul', { class: 'stack' }, doc.questions.map(question => el('li', {}, question)))) : null, text]];
   },
 };
 async function loadDoc(path, host, token) {
   let content;
   try {
     const result = await projectApi('/api/doc', { path });
-    // The panel header already shows the document's title.
-    content = result.format === 'markdown' ? markdown(path, result.text.replace(/^\s*# .*\r?\n/, '')) : section(null, el('pre', {}, result.text));
+    if (token !== detailRequest) return;
+    if (result.format === 'markdown') {
+      // The panel already shows the document's title and its status, so its text starts after them.
+      const facts = new Set(result.facts), top = result.text.split(/\r?\n/);
+      const text = top.filter((line, index) => index > 12 || !facts.has(line)).join('\n').replace(/^\s*# .*\n/, '');
+      content = reading(path, text, result.pictures);
+      // The cover is already above the text.
+      const first = content.querySelector(':scope>.doc-strip[data-count="1"]>button');
+      if (first?.dataset.value === inspector.querySelector('.doc-cover')?.dataset.value) first?.parentElement.remove();
+      $('doc-facts').replaceChildren(...result.facts.filter(line => !line.includes(documents.get(path)?.status || '\n')).map(line => p(line.replace(/\*\*/g, ''), 'muted')));
+      inspector.querySelector('[data-action=unfold]').hidden = !content.querySelector('details,[hidden]');
+    } else content = section(null, el('pre', {}, result.text));
   } catch (error) {
     content = empty(error.message);
   }
@@ -1170,20 +1335,22 @@ async function loadDoc(path, host, token) {
   readAt = 0;
 }
 function renderDetail(read = 0) {
-  if (!data) return;
+  if (!data || views[state.tab].host) return;
   readAt = read;
   let shown = detail && details[detail.kind]?.(detail.value);
   if (detail && !shown && !(detail.kind in tasteDetails && !taste.view)) {
     // It is gone from the project.
     detail = null;
-    if (narrow.matches) setInspector(false);
+    setInspector(false);
     note();
   }
   if (detail?.kind !== 'doc') detailRequest++;
   const [kind, title, body] = shown || views[state.tab].aside();
   $('detail-kind').textContent = kind;
   $('detail-title').textContent = title;
-  $('detail-back').disabled = !detail && !narrow.matches;
+  // On a phone Back is the only way out; elsewhere it leads to the detail before this one.
+  $('detail-back').hidden = steps < 2 && !phone.matches;
+  setWide(detail?.kind === 'doc' && !state.beside);
   const pane = $('detail-body');
   const place = read || (pane.dataset.shown === `${kind}/${title}` ? pane.scrollTop : 0);
   pane.dataset.shown = `${kind}/${title}`;
@@ -1200,7 +1367,7 @@ function markSelection() {
 function openDetail(kind, value, source) {
   const inside = inspector.contains(source), again = detail?.kind === kind && detail.value === value;
   if (!details[kind](value)) return showNotice(t('item_missing'), true);
-  if (!again || narrow.matches && !state.open) {
+  if (!again || !state.open) {
     leave();
     if (!inside) chosen = { kind, value };
     detail = { kind, value };
@@ -1213,10 +1380,11 @@ function openDetail(kind, value, source) {
   // The followed link is gone with the old content, so move focus to the new content.
   if (inside) $('detail-body').focus({ preventScroll: true });
 }
-// What the view itself says beside its list. A phone has no room for it, so it opens like a detail.
+// What the view itself says. It opens like a detail, from the button with the question mark.
 function openAside() {
-  if (views[state.tab].tool || state.open) return;
+  if (views[state.tab].host || !data || state.open && !detail) return;
   leave();
+  detail = chosen = null;
   steps++;
   setInspector(true);
   note(true);
@@ -1253,8 +1421,8 @@ function setWidth(value) {
   memory.set('width', width);
 }
 
-/* Markdown preview */
-const inlineTokens = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g;
+/* Documents, drawn from their Markdown. `at` is the document they are in, its pictures, and those its last block named. */
+const inlineTokens = /(`[^`]+`|\*\*[^*]+\*\*|!?\[[^\]]*\]\([^)]+\))/g;
 // A reference may be written from the repository root or from the document that holds it.
 function previewLink(target, source) {
   const path = target.replace(/\\/g, '/').split('#')[0];
@@ -1265,26 +1433,68 @@ function previewLink(target, source) {
     return documents.has(resolved) ? resolved : null;
   } catch { return null; }
 }
-function inline(value, source) {
+function inline(value, at) {
+  const pictureLink = (name, text) => {
+    at.seen.add(name);
+    return text && button([icon('palette'), text], 'picture', docPicture(at.source, name, at.pictures[name]), 'link picture-link', { title: name });
+  };
   return value.split(inlineTokens).filter(Boolean).map(token => {
     if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
       const code = token.slice(1, -1);
-      const path = previewLink(code, source);
+      if (code in at.pictures) return pictureLink(code, code.split('/').at(-1));
+      const path = previewLink(code, at.source);
       return el('code', {}, path ? link(code, 'doc', path) : code);
     }
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) return el('strong', {}, token.slice(2, -2));
-    const match = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
+    const match = /^(!?)\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
     if (match) {
-      const path = previewLink(match[2], source);
-      if (path) return link(match[1], 'doc', path);
-      if (/^https?:\/\//i.test(match[2])) return el('a', { href: match[2], target: '_blank', rel: 'noopener noreferrer' }, match[1]);
-      return match[1];
+      const [, shown, text, target] = match, name = target.trim().replace(/^<|>$|\s+"[^"]*"$/g, '');
+      if (name in at.pictures) return pictureLink(name, shown ? '' : text);
+      const path = previewLink(target, at.source);
+      if (path) return link(text, 'doc', path);
+      if (/^https?:\/\//i.test(target)) return el('a', { href: target, target: '_blank', rel: 'noopener noreferrer' }, text);
+      return text;
     }
     return token;
   });
 }
-function markdown(source, text) {
-  const result = div('doc-markdown');
+const longText = 900, longParagraph = 320, shortTable = 8;
+/** A document to read: a short one whole, a long one as its first words and its headings, each one press away. */
+function reading(source, text, pictures) {
+  const page = markdown(source, text, pictures);
+  if (page.textContent.length <= longText) return page;
+  const blocks = [...page.children], level = Math.min(...blocks.map(node => /^H[1-4]$/.test(node.tagName) ? Number(node.tagName[1]) : 9));
+  const part = title => el('details', { class: 'doc-part' }, el('summary', {}, title));
+  const opening = [], parts = [];
+  for (const block of blocks) {
+    if (block.tagName === `H${level}`) parts.push(part(block.textContent));
+    else if (parts.length) parts.at(-1).append(block);
+    else opening.push(block);
+  }
+  // The first words stay open, up to about one paragraph.
+  let room = longText, kept = 0;
+  while (kept < opening.length && (room -= opening[kept].textContent.length) > 0) kept++;
+  const rest = opening.splice(Math.max(kept, 1));
+  if (rest.length) { const more = part(t('read_more')); more.append(...rest); parts.unshift(more); }
+  for (const block of opening) if (block.tagName === 'P' && block.textContent.length > longParagraph) {
+    block.classList.add('clamped');
+    block.after(button(t('read_more'), 'unclamp', '', 'link'));
+  }
+  page.replaceChildren(...opening.flatMap(block => block.nextElementSibling?.dataset.action === 'unclamp' ? [block, block.nextElementSibling] : [block]), ...parts);
+  if (!opening.length && parts[0]?.textContent.length < longText) parts[0].open = true;
+  return page;
+}
+function markdown(source, text, pictures = {}) {
+  const result = div('doc-markdown'), at = { source, pictures, seen: new Set() };
+  /** A block, and under it the pictures it shows or names. */
+  const add = block => {
+    if (block.childNodes.length || block.tagName === 'HR') result.append(block);
+    if (at.seen.size) result.append(el('div', { class: 'doc-strip', 'data-count': at.seen.size }, [...at.seen].map(name => {
+      const address = docPicture(source, name, pictures[name]);
+      return button(el('img', { src: `${address}&width=${at.seen.size > 1 ? 640 : 1440}`, alt: name.split('/').at(-1), loading: 'lazy', decoding: 'async' }), 'picture', address, 'taste-figure', { title: t('see_larger') });
+    })));
+    at.seen.clear();
+  };
   const lines = text.split(/\r?\n/);
   const splitCells = line => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(value => value.trim());
   const tableDivider = line => line?.startsWith('|') && splitCells(line).every(value => /^:?-{2,}:?$/.test(value));
@@ -1299,16 +1509,18 @@ function markdown(source, text) {
       const body = [];
       while (i < lines.length && !lines[i].trimStart().startsWith(fence[1])) body.push(lines[i++]);
       if (i < lines.length) i++;
-      result.append(el('pre', {}, body.join('\n')));
+      add(el('pre', {}, body.join('\n')));
     } else if (heading) {
-      result.append(el(`h${Math.min(heading[1].length, 4)}`, {}, inline(heading[2], source)));
+      add(el(`h${Math.min(heading[1].length, 4)}`, {}, inline(heading[2], at)));
     } else if (line.startsWith('|') && tableDivider(lines[i])) {
       i++;
       const names = splitCells(line);
-      const header = el('thead', {}, el('tr', {}, names.map(value => el('th', {}, inline(value, source)))));
+      const header = el('thead', {}, el('tr', {}, names.map(value => el('th', {}, inline(value, at)))));
       const rows = [];
-      while (i < lines.length && lines[i].startsWith('|')) rows.push(el('tr', {}, splitCells(lines[i++]).map((value, index) => el('td', { 'data-label': names[index]?.replace(/[*`]/g, '') || null }, inline(value, source)))));
-      result.append(div(names.length > 2 ? 'doc-table stacks' : 'doc-table', el('table', {}, header, el('tbody', {}, rows))));
+      while (i < lines.length && lines[i].startsWith('|')) rows.push(el('tr', {}, splitCells(lines[i++]).map((value, index) => el('td', { 'data-label': names[index]?.replace(/[*`]/g, '') || null }, inline(value, at)))));
+      const more = rows.length > shortTable + 2 ? rows.slice(shortTable) : [];
+      for (const later of more) later.hidden = true;
+      add(div(names.length > 2 ? 'doc-table stacks' : 'doc-table', el('table', {}, header, el('tbody', {}, rows)), more.length ? button(t('show_more', { count: more.length }), 'rows', '', 'more-button') : null));
     } else if (listItem.test(line)) {
       const ordered = /^\s*\d+\./.test(line);
       const mode = ordered ? /^\s*\d+\./ : /^\s*[-*+]/;
@@ -1317,20 +1529,20 @@ function markdown(source, text) {
       do {
         const match = listItem.exec(item);
         list.append(el('li', { value: ordered ? Number.parseInt(match[1], 10) : null }, inline(match[2].replace(/^\[([ xX])\] /,
-          (_, checked) => checked === ' ' ? '☐ ' : '☑ '), source)));
+          (_, checked) => checked === ' ' ? '☐ ' : '☑ '), at)));
         item = lines[i];
         if (!mode.test(item || '') || !listItem.test(item || '')) break;
         i++;
       } while (true);
-      result.append(list);
+      add(list);
     } else if (/^\s*>/.test(line)) {
-      result.append(el('blockquote', {}, inline(line.replace(/^\s*>\s?/, ''), source)));
+      add(el('blockquote', {}, inline(line.replace(/^\s*>\s?/, ''), at)));
     } else if (/^(?:-{3,}|\*{3,})\s*$/.test(line)) {
-      result.append(el('hr'));
+      add(el('hr'));
     } else {
       const paragraph = [line];
       while (i < lines.length && lines[i].trim() && !/^\s*(?:#|>|\||```|~~~|---)/.test(lines[i]) && !listItem.test(lines[i])) paragraph.push(lines[i++]);
-      result.append(el('p', {}, inline(paragraph.join(' '), source)));
+      add(el('p', {}, inline(paragraph.join(' '), at)));
     }
   }
   return result;
@@ -1343,9 +1555,10 @@ function update() {
   render();
   if (!detail) renderDetail();
 }
-// The list changed to another kind. On a wide screen its open detail goes with it.
+// The list changed to another kind, so its open detail goes with it.
 function dropDetail() {
   detail = chosen = null;
+  setInspector(false);
   note();
 }
 const actions = {
@@ -1362,7 +1575,18 @@ const actions = {
   },
   need: value => { Object.assign(state, { docKind: 'plans', category: '', need: value, sort: value === 'fail' ? 'fail' : 'id' }); state.query.docs = ''; selectTab('docs', { step: true, focus: !touch.matches }); },
   'doc-kind': value => { Object.assign(state, { docKind: value, category: '', need: '', sort: 'id' }); dropDetail(); update(); },
-  layout: value => { state.board = value === 'board'; update(); },
+  layout: value => { state.layout = value; update(); },
+  lane: value => { state.lane = value; render(); },
+  matrix: () => { state.matrix = !state.matrix; if (!state.matrix) state.grant = ''; update(); },
+  'show-more': value => { const [key, size] = value.split(':'); state.more[key] = (state.more[key] || Number(size)) + Number(size); render(); },
+  review: id => { tools.get('asset-hub').wanted = `#inbox=${encodeURIComponent(id)}`; selectTab('asset-hub', { step: true }); },
+  rows: (_, control) => { for (const later of control.parentElement.querySelectorAll('tr[hidden]')) later.hidden = false; control.remove(); },
+  unclamp: (_, control) => { control.previousElementSibling.classList.remove('clamped'); control.remove(); },
+  unfold: (_, control) => {
+    for (const part of inspector.querySelectorAll('.doc-markdown details')) part.open = true;
+    for (const later of inspector.querySelectorAll('.doc-markdown [data-action=rows],.doc-markdown [data-action=unclamp]')) later.click();
+    control.hidden = true;
+  },
   fold: value => { if (!state.folded.delete(value)) state.folded.add(value); render(); },
   clear: () => { Object.assign(state, { category: '', need: '', grant: '', area: '', tasteProject: '', source: '', verdict: '', tasteMark: '', ruleState: '' }); state.query[state.tab] = ''; update(); $('search').focus(); },
   around: value => { state.around = value === 'near'; graph.view = null; graph.moved = false; update(); },
@@ -1384,7 +1608,8 @@ const actions = {
     tool.starting = true;
     drawTool(id);
     try { tool.status = await projectApi('/api/asset-hub/start', {}, { method: 'POST' }); }
-    finally { tool.starting = false; drawTool(id); }
+    finally { tool.starting = false; drawTool(id); render(); }
+    await loadReviews();
   },
   install: async () => {
     const prompt = installPrompt;
@@ -1413,9 +1638,18 @@ document.addEventListener('click', async event => {
   const { action, value } = control.dataset;
   try {
     if (details[action]) { openDetail(action, value, control); $('more').hidePopover(); }
-    else await actions[action](value);
+    else await actions[action](value, control);
   } catch (error) { showNotice(error.message, true); }
 });
+// A picture that cannot be shown leaves the icon of its card behind.
+document.addEventListener('error', ({ target }) => {
+  if (!target.matches?.('.cover img,.art img,.wall-art img,.doc-strip img')) return;
+  const art = target.closest('.art');
+  target.remove();
+  if (!art) return;
+  art.dataset.count = art.querySelectorAll('img').length;
+  if (art.dataset.count === '0') { art.dataset.kind = 'icon'; art.replaceChildren(icon(art.dataset.icon)); }
+}, true);
 document.addEventListener('submit', async event => {
   if (event.target.matches('.taste-fix')) {
     event.preventDefault();
@@ -1437,7 +1671,7 @@ document.addEventListener('keydown', event => {
     $('search')?.focus();
   } else if (event.key === 'Escape' && !event.target.closest('[popover]')) {
     if (typing?.value && typing.id === 'search') return;
-    if (detail || narrow.matches && state.open) closeDetail();
+    if (state.open) closeDetail();
   } else if (event.target.matches('.node') && (event.key === 'Enter' || event.key === ' ')) {
     event.preventDefault();
     openDetail('module', event.target.dataset.value, event.target);
@@ -1490,23 +1724,23 @@ addEventListener('languagechange', async () => {
 });
 $('theme').onchange = event => { setTheme(event.target.value); memory.set('theme', event.target.value); };
 $('inspector-toggle').onclick = () => {
-  if (!narrow.matches) {
-    setInspector(!state.open);
-    return memory.set('inspector', state.open ? 'open' : 'closed');
-  }
-  if (state.open) closeDetail();
+  if (state.open && !detail) closeDetail();
   else openAside();
 };
 $('detail-back').onclick = () => { if (steps) history.back(); else closeDetail(); };
 $('detail-close').onclick = closeDetail;
-$('detail-wide').onclick = () => setWide(!workspace.hasAttribute('data-wide'));
+$('detail-wide').onclick = () => {
+  setWide(!workspace.hasAttribute('data-wide'));
+  if (detail?.kind !== 'doc') return;
+  state.beside = !workspace.hasAttribute('data-wide');
+  memory.set('document', state.beside ? 'beside' : 'wide');
+};
 $('resizer').onpointerdown = event => event.target.setPointerCapture(event.pointerId);
 $('resizer').onpointermove = event => { if (event.target.hasPointerCapture(event.pointerId)) setWidth(innerWidth - event.clientX); };
 $('resizer').onkeydown = event => {
   const step = { ArrowLeft: 24, ArrowRight: -24 }[event.key];
   if (step) { event.preventDefault(); setWidth(inspector.clientWidth + step); }
 };
-narrow.addEventListener('change', () => { setInspector(!narrow.matches || !!detail); note(); });
 phone.addEventListener('change', () => { if (data) render(); });
 let resizeFrame;
 new ResizeObserver(() => {
@@ -1571,6 +1805,7 @@ function relabel() {
   syncRail();
   renderToolbar();
   render();
+  if (state.tab === 'setup') openSetup();
   for (const [id, tool] of tools) if (tool.status) drawTool(id);
   // What was typed into an open correction is carried over.
   const form = inspector.querySelector('.taste-fix'), typed = form && new FormData(form);
@@ -1640,7 +1875,7 @@ $('settings-menu').addEventListener('beforetoggle', async event => {
   const hub = tools.get('asset-hub');
   if (event.newState !== 'open' || !hub || hub.starting) return;
   // Only the state: the hub's own page loads when its tab is opened.
-  try { hub.status = await projectApi('/api/tool', { id: 'asset-hub' }); } catch { return; /* Its tab says what is wrong. */ }
+  try { hub.status = await lookAt('asset-hub'); } catch { return; /* Its tab says what is wrong. */ }
   drawAppSettings();
 });
 const outside = (text, href) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
@@ -1651,7 +1886,7 @@ async function showPhone(on) {
   const busy = on === true ? t('phone_turning_on') : on === false ? t('phone_turning_off') : t('phone_checking');
   sheet.replaceChildren(head, intro, el('p', { role: 'status' }, busy));
   let found;
-  try { found = await api('/api/phone', on === undefined ? undefined : { ...post({ on }), signal: AbortSignal.timeout(120000) }); }
+  try { found = await api('/api/phone', { ...post({ on: on ?? null }), signal: AbortSignal.timeout(120000) }); }
   catch (error) { return sheet.replaceChildren(head, intro, p(error.message, 'danger'), div('actions', button(t('check_again'), 'phone-check'))); }
   sheet.replaceChildren(head, intro, ...phoneSteps(found).flat().filter(Boolean));
 }

@@ -11,9 +11,12 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/touch.css" media="(pointer: coarse)">
+  <link rel="stylesheet" href="/setup.css">
   <script src="/gestures.js" defer></script>
   <script src="/qr.js" defer></script>
   <link rel="modulepreload" href="/i18n.js">
+  <link rel="modulepreload" href="/words.js">
+  <script src="/setup.js" type="module"></script>
   <script src="/app.js" type="module" blocking="render"></script>
 </head>
 <body>
@@ -28,7 +31,7 @@
       <div class="chrome-actions" role="group" data-msg-aria-label="page_tools">
         <button type="button" id="refresh" class="icon-button" data-icon="refresh" data-msg-title="read_now" data-msg-aria-label="read_now"></button>
         <button type="button" id="settings" class="icon-button" data-icon="settings" popovertarget="settings-menu" data-msg-title="settings" data-msg-aria-label="settings"></button>
-        <button type="button" id="inspector-toggle" class="icon-button" data-icon="panel" data-msg-title="details_panel" data-msg-aria-label="details_panel" aria-controls="inspector" aria-expanded="true"></button>
+        <button type="button" id="inspector-toggle" class="icon-button" data-icon="help" data-msg-title="about_this_view" data-msg-aria-label="about_this_view" aria-controls="inspector" aria-expanded="false"></button>
       </div>
       <div id="settings-menu" class="popup" popover data-msg-aria-label="settings">
         <label class="settings-row" for="language"><span data-msg="language"></span> <select id="language"></select></label>
@@ -46,16 +49,16 @@
     <div class="library">
       <div id="tabs" class="views" role="tablist" data-msg-aria-label="views" aria-orientation="vertical"></div>
       <button type="button" id="more-button" class="touch-only" popovertarget="more" data-icon="more"><span class="label" data-msg="more"></span></button>
-      <nav id="sources" class="rail-dock" data-msg-aria-label="source_documents"></nav>
     </div>
     <main id="panel" class="center" role="tabpanel" aria-labelledby="tab-overview" tabindex="-1">
       <div class="loading"><p class="screen-reader" data-msg="reading_files"></p><i></i><i></i><i></i><i></i><i class="wide"></i><i class="tall"></i></div>
     </main>
     <div id="tool" class="tool-host" role="tabpanel" hidden></div>
+    <div id="setup-view" class="tool-host" role="tabpanel" hidden></div>
     <div class="panel-divider"><div id="resizer" class="resizer" role="separator" data-msg-aria-label="details_panel_width" aria-controls="inspector" aria-orientation="vertical" tabindex="0"></div></div>
     <aside id="inspector" class="inspector" aria-labelledby="detail-title">
       <header class="inspector-head">
-        <button type="button" id="detail-back" class="icon-button quiet" data-icon="back" data-msg-title="previous_details" data-msg-aria-label="previous_details" disabled></button>
+        <button type="button" id="detail-back" class="icon-button quiet" data-icon="back" data-msg-title="previous_details" data-msg-aria-label="previous_details" hidden></button>
         <div class="identity"><span id="detail-kind" class="eyebrow"></span><h2 id="detail-title"></h2></div>
         <button type="button" id="detail-wide" class="icon-button quiet" data-icon="expand" data-msg-title="wide_view" data-msg-aria-label="wide_view" aria-pressed="false"></button>
         <button type="button" id="detail-close" class="icon-button quiet" data-icon="close" data-msg-title="close_details" data-msg-aria-label="close_details"></button>

@@ -120,54 +120,28 @@ def from_own_device(headers):
 
 
 class Door:
-    """Whether an address is one of this app's private ones.
+    """The private addresses of this app, as this PC last heard them from Tailscale.
 
-    Asking starts a program, which can take seconds on a busy PC. So nobody waits once the answer was yes: it counts on while
-    it is asked again beside the requests. A clear no ends it at once, and silence from Tailscale does after TRUST seconds.
+    Only this PC asks: on its own clock and when its settings are open. A request from elsewhere is answered from what is
+    known here, so it starts nothing. A clear no counts at once, and silence shuts everyone out after TRUST seconds.
     """
-    FRESH, TRUST, DENIED = 10, 300, 2
+    TRUST = 300
 
     def __init__(self, port):
         self.port = port
-        self.lock = threading.Condition()
-        self.found, self.read_at, self.confirmed_at = {}, None, 0
-        self.asking = False
+        self.lock = threading.Lock()
+        self.known = {}, float('-inf')
 
     def private(self, address):
-        with self.lock:
-            while True:
-                now = time.monotonic()
-                if self.read_at is not None and address in self.found and now - self.confirmed_at < self.TRUST:
-                    if now - self.read_at >= self.FRESH and not self.asking:
-                        self.asking = True
-                        threading.Thread(target=self.ask, daemon=True).start()
-                    return True
-                if self.read_at is not None and address not in self.found and now - self.read_at < self.DENIED:
-                    return False
-                if not self.asking:
-                    self.asking = True
-                    break
-                self.lock.wait()  # One question at a time: its answer is for everyone.
-        self.ask()
-        with self.lock:
-            return address in self.found
+        found, confirmed_at = self.known
+        return address in found and time.monotonic() - confirmed_at < self.TRUST
 
     def ask(self):
-        """Ask Tailscale once. One missing answer does not end what it confirmed a moment ago."""
-        found = None
-        try:
-            found = addresses(self.port)
-        except PhoneError:
-            pass
-        finally:
-            with self.lock:
-                now = time.monotonic()
-                if found is not None:
-                    self.found, self.confirmed_at = found, now
-                elif self.read_at is None or now - self.confirmed_at >= self.TRUST:
-                    self.found = {}
-                self.read_at, self.asking = now, False
-                self.lock.notify_all()
+        with self.lock:  # In turn, so that an older answer never replaces a newer one.
+            try:
+                self.known = addresses(self.port), time.monotonic()
+            except (PhoneError, OSError, ValueError):
+                pass
 
 
 def look(port, added=None):

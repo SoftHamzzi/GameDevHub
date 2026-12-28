@@ -135,7 +135,7 @@ function svg(tag, attrs = {}, ...children) {
   node.append(...children);
   return node;
 }
-const icon = name => svg('svg', { viewBox: name === 'settings' ? '-1 1 26 27' : '0 0 24 24', class: 'hub-icon', 'aria-hidden': 'true' }, svg('path', { d: icons[name] }));
+const icon = name => svg('svg', { viewBox: name === 'settings' ? '-1 1 26 27' : '0 0 24 24', class: 'hub-icon', 'aria-hidden': 'true' }, svg('path', { d: icons[name] || name }));  // A plugin brings its own drawing.
 const div = (className, ...children) => el('div', { class: className }, ...children);
 const span = (className, ...children) => el('span', { class: className }, ...children);
 const p = (text, className) => el('p', { class: className }, ...[text].flat());
@@ -331,7 +331,8 @@ function syncMore() {
   const rest = besides();
   for (const tab of navigation()) tab.toggleAttribute('data-more', rest.includes(tab.dataset.tab));
   const entry = (name, text, action, value) => button([icon(name), text], action, value, 'sheet-row');
-  $('more').replaceChildren(...rest.map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), entry('help', t('about_this_view'), 'aside', ''),
+  const rows = plugin => rest.filter(id => !!views[id].plugin === plugin).map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), hubs = rows(true);
+  $('more').replaceChildren(...rows(false), ...hubs.length ? [el('h2', { class: 'caption' }, t('plugins')), ...hubs] : [], entry('help', t('about_this_view'), 'aside', ''),
     div('app-version', versionLine()));
 }
 // The running dashboard's version, and a quiet mark while a newer one is out. Setup is where it is put in.
@@ -377,7 +378,7 @@ const toggle = (key, text) => el('label', { class: 'toggle' }, el('input', { id:
 const segments = (action, label, options, current, off = []) => el('div', { class: 'segmented', role: 'group', 'aria-label': label },
   options.map(([value, content, title]) => button(content, action, value, null, { title, 'aria-label': title, 'aria-pressed': value === current, disabled: off.includes(value) ? '' : null })));
 
-// The navigation follows this list. The project's local tools join it as views with a `tool`, before the `quiet` ones.
+// The navigation follows this list. The project's local tools join it as views with a `tool`, before the `quiet` ones. Plugins have a group in between.
 const views = {
   overview: { title: { id: 'overview' }, short: { id: 'overview' }, icon: 'house', body: today, aside: projectFacts, tools: () => [searchBox(t('search_all'))] },
   docs: { title: { id: 'design_and_plans' }, short: { id: 'documents_short' }, icon: 'document', body: docsView, aside: docsFacts, tools: docTools },
@@ -396,8 +397,9 @@ const hasView = id => Object.hasOwn(views, id) && (id !== 'taste' || !data || da
 const navigation = () => [...$('tabs').querySelectorAll('[role=tab]:not([hidden])')];
 function addTab(id, view) {
   if (view.quiet && !$('quiet-heading')) $('tabs').append(el('h2', { id: 'quiet-heading', role: 'presentation', 'data-msg': 'more' }, t('more')));
+  if (view.plugin && !$('plugins-heading')) $('tabs').insertBefore(el('h2', { id: 'plugins-heading', role: 'presentation', 'data-msg': 'plugins' }, t('plugins')), $('quiet-heading'));
   $('tabs').insertBefore(el('button', { type: 'button', role: 'tab', id: `tab-${id}`, 'data-tab': id, tabindex: -1, 'aria-selected': 'false', 'aria-controls': view.host || 'panel' },
-    icon(view.icon), span('label'), view.short && span('short touch-only'), span('count')), view.quiet ? null : $('quiet-heading'));
+    icon(view.icon), span('label'), view.short && span('short touch-only'), span('count')), view.quiet ? null : !view.plugin && $('plugins-heading') || $('quiet-heading'));
   nameTab(id, view);
 }
 function nameTab(id, view) {
@@ -523,14 +525,16 @@ function syncTools() {
   $('tabs').dataset.tools = names;
   for (const id of tools.keys()) { $(`tab-${id}`).remove(); delete views[id]; }
   tools.clear();
+  $('plugins-heading')?.remove();
   $('tool').replaceChildren();
-  const programs = new Map();
-  for (const { id, name, icon = 'box', hub, of, own } of data.tools) {
+  const programs = new Map();  // Two views can show one program.
+  for (const { id, name, icon = 'box', program, inbox, of, own, plugin } of data.tools) {
     const pane = el('div', { class: 'tool-pane', hidden: '' });
-    if (hub && !programs.has(hub)) programs.set(hub, { id: hub, name: data.tools.find(tool => tool.id === hub).name });
-    tools.set(id, { name, icon, pane, of, own, inbox: !!hub, program: programs.get(hub) || { id, name } });
+    const main = data.tools.find(tool => tool.id === program);
+    if (!programs.has(program)) programs.set(program, { id: program, name: main.name, plugin: main.plugin });
+    tools.set(id, { name, icon, pane, of, own, inbox, plugin, program: programs.get(program) });
     $('tool').append(pane);
-    views[id] = { title: name, icon, tool: true, host: 'tool', tools: () => toolStatus(id) };
+    views[id] = { title: name, icon, tool: true, plugin, host: 'tool', tools: () => toolStatus(id) };
     addTab(id, views[id]);
   }
 }
@@ -538,6 +542,7 @@ function syncTools() {
 const partOf = ({ of }, page) => of ? `${page}?${new URLSearchParams({ of })}` : page;
 /** The page this view can show in here, or null. From another device that is only the dashboard's own, at its private address. */
 function framed({ own, program: { status } }) {
+  if (status.too_old) return null;
   if (status.this_pc) return status.running?.embeddable ? status.running : null;
   return own && status.address && status.frames && location.protocol === 'https:' ? { url: status.address, page: status.address } : null;
 }
@@ -546,35 +551,36 @@ function toolStatus(id) {
   const page = status?.running, address = page?.url && partOf(tool, page.page || page.url);
   return [el('span', { class: 'loaded-count' }, el('i', { class: 'status-dot', 'data-tone': page ? 'good' : null }),
     starting ? t('tool_starting') : !status ? t('tool_checking') : page?.url ? page.url.replace(/^http:\/\/|\/$/g, '') : page ? t('tool_on_the_pc') : t('tool_not_running')),
-  id === 'asset-hub' && hubNotices('icon-link'), iconButton('refresh', t('check_again'), 'probe', id), address && el('a', { class: 'icon-link', href: address, target: '_blank', rel: 'noopener noreferrer', title: t('open_in_browser'), 'aria-label': t('open_in_browser') }, icon('external'))];
+  tool.plugin && pluginNotices(tool.program, 'icon-link'), iconButton('refresh', t('check_again'), 'probe', id), address && el('a', { class: 'icon-link', href: address, target: '_blank', rel: 'noopener noreferrer', title: t('open_in_browser'), 'aria-label': t('open_in_browser') }, icon('external'))];
 }
 async function syncTool(id) {
-  const { program, inbox } = tools.get(id);
+  const { program } = tools.get(id);
   if (program.starting) return;
   try {
     program.status = await lookAt(program.id);
   } catch (error) { return showNotice(error.message, true); }
   drawTool(id);
-  if (!inbox) return;
+  if (!program.plugin) return;
   drawAppSettings();
   if (state.tab === 'overview') render();
 }
-// Whether new review requests are announced. Each device turns that on for itself, in the asset hub's own settings.
-function hubNotices(className) {
-  const notices = tools.get('asset-hub')?.program.status?.notifications;
+// Whether a plugin announces what is new in it. Each device turns that on for itself, in the plugin's own settings.
+function pluginNotices({ name, status }, className) {
+  const notices = status?.notifications;
   if (!notices) return null;
-  const text = notices.devices ? t('hub_notices_on', { count: notices.devices }) : t('hub_notices_off'), small = className === 'icon-link';
-  return el('a', { class: className, href: notices.address, target: '_blank', rel: 'noopener', title: `${text}. ${t('hub_notices_help')}`, 'aria-label': small ? text : null, 'data-tone': notices.devices ? 'good' : null },
+  const text = notices.devices ? t('hub_notices_on', { name, count: notices.devices }) : t('hub_notices_off', { name }), small = className === 'icon-link';
+  return el('a', { class: className, href: notices.address, target: '_blank', rel: 'noopener', title: `${text}. ${t('hub_notices_help', { name })}`, 'aria-label': small ? text : null, 'data-tone': notices.devices ? 'good' : null },
     icon('bell'), small ? null : [span('', text), icon('external')]);
 }
 // From another device a tool opens in its own window, at the private address its own settings made.
 const awayLink = (id, className) => el('a', { class: className, href: partOf(tools.get(id), tools.get(id).program.status.address), target: '_blank', rel: 'noopener' },
   icon(tools.get(id).icon), t('open_tool', { name: tools.get(id).name }), icon('external'));
 function awayLines(id) {
-  const { inbox, program: { name, status } } = tools.get(id);
-  return status.address ? [awayLink(id, 'big-link'), id === 'asset-hub' && hubNotices('hub-notices'), p(t('tool_own_app'), 'muted')]
+  const { plugin, program } = tools.get(id), { name, status } = program;
+  return status.too_old ? [p(t('plugin_old', { name, version: status.oldest }))]
+    : status.address ? [awayLink(id, 'big-link'), plugin && pluginNotices(program, 'hub-notices'), p(t('tool_own_app'), 'muted')]
     : !status.running ? [p(t('tool_off_on_pc', { name }))]
-      : [p(t('tool_no_address', { name })), p(inbox ? t('hub_needs_phone_access') : t('tool_needs_serve'), 'muted')];
+      : [p(t('tool_no_address', { name })), p(program.plugin ? t('hub_needs_phone_access', { name }) : t('tool_needs_serve'), 'muted')];
 }
 // The hub starts in this page's language and colors with its side columns closed. Its saved settings stay as they are.
 function hubAddress({ of }, page) {
@@ -590,7 +596,7 @@ function drawTool(id) {
     const { wanted = '' } = tool, frame = pane.querySelector('iframe');
     tool.wanted = '';
     if (frame?.dataset.page !== shown.url) {
-      const base = tool.inbox ? hubAddress(tool, shown.page) : shown.url;
+      const base = tool.program.plugin ? hubAddress(tool, shown.page) : shown.url;
       pane.replaceChildren(el('iframe', { 'data-page': shown.url, 'data-base': base, src: base + wanted, allow: 'clipboard-write; fullscreen' }));
     } else if (wanted) frame.src = frame.dataset.base + wanted;
     pane.querySelector('iframe').title = say(tool.name);
@@ -598,13 +604,14 @@ function drawTool(id) {
   }
   const command = status.command && [el('pre', {}, status.command), div('actions', button(t('copy_command'), 'copy', status.command))];
   const [title, ...lines] = !status.this_pc ? [name, ...awayLines(id)]
+    : status.too_old ? [name, p(t('plugin_old', { name, version: status.oldest })), div('actions', button(t('open_setup'), 'tab', 'setup', 'primary'))]
     : page ? [t('tool_not_embeddable', { name }), p(t('tool_not_embeddable_text')),
       div('actions', el('a', { href: partOf(tool, page.url), target: '_blank', rel: 'noopener noreferrer' }, t('open_in_browser'))),
       command && p(t('hub_restart_with')), command]
       : status.can_start ? [t('tool_is_off', { name }), p(t('hub_can_start')),
-        div('actions', button(starting ? t('tool_starting') : t('start_tool', { name }), 'start-hub', program, 'primary', { disabled: starting ? '' : null })),
+        div('actions', button(starting ? t('tool_starting') : t('start_tool', { name }), 'start-plugin', program, 'primary', { disabled: starting ? '' : null })),
         el('details', {}, el('summary', { class: 'caption' }, t('command_yourself')), div('stack', command))]
-        : command ? [t('tool_not_found', { name }), p(t('hub_run_command')), command]
+        : command ? [t('tool_not_found', { name }), p(t('hub_run_command', { name })), command]
           : [t('tool_silent', { name }), p(t('tool_run_at', { url: status.url }))];
   const content = el('section', { class: 'card' }, div('card-head', icon('box'), el('h2', {}, title)), div('stack', lines.flat().filter(Boolean)));
   if (pane.textContent !== content.textContent) keep(pane, () => pane.replaceChildren(content));
@@ -633,9 +640,9 @@ function today() {
     { name: 'hammer', label: t('tile_work'), hue: 255, ...units.length ? { total: making.length, line: first(making, unitName), action: ['tab', 'units'] } : waiting('in_progress') },
   ];
   const blank = !design.length && !plans.length && !schedule.length && !milestones.length && !units.length && !tiles.some(tile => tile.total);
-  const asks = data.asks && div('start-card', icon('install'), div('stack', p(t('project_asks'))), button(t('open_setup'), 'tab', 'setup', 'primary'));
+  const asks = [data.asks && t('project_asks'), say(data.moved)].filter(Boolean).map(text => div('start-card', icon('install'), div('stack', p(text)), button(t('open_setup'), 'tab', 'setup', 'primary')));
   return el('div', { class: 'scroll today', 'data-scroll': 'today' }, div('page', !blank && asks, choices(), blank
-    ? asks || div('start-card', icon('document'), div('stack', el('h2', {}, t('start_title')), p(t('start_text'), 'muted')), button(t('open_setup'), 'tab', 'setup', 'primary'))
+    ? asks.length ? asks : div('start-card', icon('document'), div('stack', el('h2', {}, t('start_title')), p(t('start_text'), 'muted')), button(t('open_setup'), 'tab', 'setup', 'primary'))
     : div('tiles', tiles.map(({ name, label, hue, total, line, action }) => button([el('span', { class: 'face', style: { '--hue': hue } }, icon(total ? name : 'check')),
       span('tile-number', count(total)), span('tile-words', el('b', {}, label), span('caption clip', line))], ...action, 'tile', { 'data-calm': total ? null : '' }))), track()));
 }
@@ -647,20 +654,21 @@ function choices() {
   }
   // A program that is off says so once, whatever number of inboxes it holds. Without an address there is nothing to press on another device.
   const off = new Set(all.filter(([id, { program: { status } }]) => afar ? !status.address : !inboxState(id).running).map(([, { program }]) => program));
-  const parts = [...off].map(({ id, name, status, starting }) => afar ? !status.running && calm(t('tool_off_on_pc', { name }), tools.get(id).icon)
+  const parts = [...off].map(({ id, name, status, starting }) => status.too_old
+    ? div('start-card', icon(tools.get(id).icon), div('stack', p(t('plugin_old', { name, version: status.oldest }))), !afar && button(t('open_setup'), 'tab', 'setup', 'primary'))
+    : afar ? !status.running && calm(t('tool_off_on_pc', { name }), tools.get(id).icon)
     : div('start-card', icon(tools.get(id).icon), div('stack', p(t('hub_off_today', { name }))), status.can_start
-      ? button(starting ? t('tool_starting') : t('start_tool', { name }), 'start-hub', id, 'primary', { disabled: starting ? '' : null }) : button(t('see_how'), 'tab', id)));
+      ? button(starting ? t('tool_starting') : t('start_tool', { name }), 'start-plugin', id, 'primary', { disabled: starting ? '' : null }) : button(t('see_how'), 'tab', id)));
   parts.push(...all.filter(([, { program }]) => !off.has(program)).map(([id, tool]) => inboxSection(id, tool)));
   return parts.some(Boolean) ? el('section', { class: 'choose' }, heading(t('choose_now')), parts) : null;
 }
 /** What one hub waits for, apart from the others. */
 function inboxSection(id, tool) {
-  const { items, unsent } = inboxState(id), [cards, more] = some(`inbox-${id}`, items, 4, item => reviewCard(id, item)), away = !framed(tool);
+  const { items, unsent } = inboxState(id), [cards, more] = some(`inbox-${id}`, items, 4, item => reviewCard(id, item));
   return el('section', { class: 'inbox', 'aria-labelledby': `inbox-${id}` }, div('inbox-head', icon(tool.icon), el('h3', { id: `inbox-${id}` }, say(tool.name)),
-    span('caption', items.length ? count(items.length) : t('inbox_none')), toInbox(id, '#inbox', [t('open_inbox'), away && icon('external')], 'link', { 'aria-label': t('open_tool', { name: tool.name }) })),
+    span('caption', items.length ? count(items.length) : t('inbox_none'))),
     cards.length ? el('div', { class: 'review-grid', 'data-count': items.length }, cards) : null, more,
-    unsent ? p([t('unsent_answers', unsent), ' ', toInbox(id, `#inbox=${encodeURIComponent(unsent.id)}`, t('open_to_send'), 'link')], 'unsent') : null,
-    !setup.this_pc && id === 'asset-hub' ? hubNotices('hub-notices') : null);
+    unsent ? p([t('unsent_answers', unsent), ' ', toInbox(id, `#inbox=${encodeURIComponent(unsent.id)}`, t('open_to_send'), 'link')], 'unsent') : null);
 }
 const reviewKinds = { sound: 'wave', effect: 'star', model: 'box', image: 'palette' };
 /** A sound file's own shape: one line for each stretch of it. */
@@ -875,7 +883,7 @@ function nextWork() {
 }
 
 /* Taste log. The project's taste tool owns the records; this page only shows them and passes on choices. */
-const sources = { hub: 'asset_hub', ask: 'from_ask', chat: 'from_chat', playtest: 'from_playtest' };
+const sources = { hub: 'from_hub', ask: 'from_ask', chat: 'from_chat', playtest: 'from_playtest' };
 const sourceName = ({ source }) => sources[source] ? t(sources[source]) : source;
 const judgements = { approved: ['verdict_approved', 'good'], changes: ['verdict_changes', 'warn'], hold: ['verdict_hold', 'info'], none: ['verdict_none'] };
 const setAside = { withdrawn: ['record_withdrawn', 'bad'], wrong: ['record_wrong', 'bad'] };
@@ -1659,11 +1667,11 @@ const actions = {
   ...Object.fromEntries(['active', 'withdrawn', 'wrong'].map(to => [`taste-${to}`, id => loadTaste({ record: id, state: to })])),
   ...Object.fromEntries(Object.keys(ruleStates).map(to => [`rule-${to}`, key => loadTaste({ rule: key, state: to })])),
   probe: id => syncTool(id),
-  'start-hub': async id => {
+  'start-plugin': async id => {
     const { program } = tools.get(id), draw = () => drawTool(tools.get(state.tab)?.program === program ? state.tab : id);
     program.starting = true;
     draw();
-    try { program.status = await projectApi(`/api/${id}/start`, {}, { method: 'POST' }); }
+    try { program.status = await projectApi(`/api/plugins/${id}/start`, {}, { method: 'POST' }); }
     finally { program.starting = false; draw(); render(); }
     await loadReviews();
   },
@@ -1924,18 +1932,19 @@ const zoom = zoomable(document.querySelector('.picture-stage'), document.querySe
 addEventListener('appinstalled', () => { drawAppSettings(); showNotice(t('app_installed')); });
 const homeSteps = () => [el('h3', {}, t('android')), el('ol', {}, el('li', {}, t('android_open')), el('li', {}, t('android_add'))),
   el('h3', {}, t('apple')), el('ol', {}, el('li', {}, t('apple_open')), el('li', {}, t('apple_add')))];
+const pluginPrograms = () => [...tools.values()].filter(tool => tool.plugin).map(tool => tool.program);
 function drawAppSettings() {
   const install = installed.matches ? null : installPrompt ? button([icon('install'), t('app_install')], 'install', '', 'primary')
     : !touch.matches ? null : isSecureContext ? el('details', {}, el('summary', {}, t('app_install_how')), div('stack', homeSteps()))
       : quiet(t('app_needs_https'));
-  $('app-settings').replaceChildren(...[hubNotices('hub-notices'), install, setup.this_pc ? button([icon('phone'), t('phone_use')], 'phone-setup') : quiet(t('settings_on_the_pc'))].filter(Boolean));
+  $('app-settings').replaceChildren(...[...pluginPrograms().map(program => pluginNotices(program, 'hub-notices')), install, setup.this_pc ? button([icon('phone'), t('phone_use')], 'phone-setup') : quiet(t('settings_on_the_pc'))].filter(Boolean));
 }
-$('settings-menu').addEventListener('beforetoggle', async event => {
-  const hub = tools.get('asset-hub')?.program;
-  if (event.newState !== 'open' || !hub || hub.starting) return;
-  // Only the state: the hub's own page loads when its tab is opened.
-  try { hub.status = await lookAt('asset-hub'); } catch { return; /* Its tab says what is wrong. */ }
-  drawAppSettings();
+$('settings-menu').addEventListener('beforetoggle', event => {
+  if (event.newState !== 'open') return;
+  // Only the state: a plugin's own page loads when its tab is opened.
+  for (const program of pluginPrograms().filter(program => !program.starting)) {
+    lookAt(program.id).then(status => { program.status = status; drawAppSettings(); }, () => { /* Its tab says what is wrong. */ });
+  }
 });
 const outside = (text, href) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 async function showPhone(on) {

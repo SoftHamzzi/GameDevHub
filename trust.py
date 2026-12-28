@@ -11,8 +11,8 @@ import sys
 
 from hub_i18n import Told, msg
 
-# In a program's folder: Git's own data, and what Python and GameAssetHub keep there while they run.
-NOT_THE_PROGRAM = {'.git', '__pycache__', '.assethub'}
+# In a program's folder: Git's own data, and what Python keeps there while it runs. A plugin can name one more folder of its own.
+NOT_THE_PROGRAM = {'.git', '__pycache__'}
 PROGRAM_FILES = 5000
 NETWORK_DRIVE = 4  # GetDriveTypeW
 
@@ -108,10 +108,10 @@ def there_now(root, name, outside=False):
     return path if path and is_file(path) else None
 
 
-def seal(folder):
-    """One mark for all files of a program's folder, so that any change to one shows."""
+def seal(folder, keeps=None):
+    """One mark for all files of a program's folder, so that any change to one shows. `keeps` is the folder it writes in while it runs."""
     marks = []
-    for path, link in walk(folder, NOT_THE_PROGRAM):
+    for path, link in walk(folder, NOT_THE_PROGRAM | {keeps}):
         if link:
             raise TrustError(msg('program_folder_link', path=str(path)))  # What it leads to could change without this mark.
         marks.append(path.relative_to(folder).as_posix().encode('utf-8', 'surrogatepass') + b'\0' + content(path))
@@ -124,12 +124,12 @@ def content(path):
     return sha256(path.read_bytes().replace(b'\r\n', b'\n')).digest()
 
 
-def mark(program):
+def mark(program, keeps=None):
     """What tells this program from any other. None when it is not there."""
     if leads_through_link(program):
         raise TrustError(msg('program_folder_link', path=str(program)))
     real = program.resolve()
-    return {'path': str(real), 'seal': seal(real.parent)} if real.is_file() else None
+    return {'path': str(real), 'seal': seal(real.parent, keeps)} if real.is_file() else None
 
 
 def mark_file(path):

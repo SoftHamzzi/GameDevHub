@@ -1,4 +1,4 @@
-/* Interface languages, the same scheme as GameAssetHub. A message is an id in static/locales, put into words when
+/* Interface languages. A message is an id in static/locales, put into words when
    it is drawn. Text without an id belongs to the project and is shown in its own language. */
 export const languages = ['ko', 'en', 'ja', 'zh'];
 // The page's tag also picks the browser's fonts and line breaks, so Chinese names its script.
@@ -51,5 +51,5 @@ export function t(id, params = {}) {
 /** A message as nodes, with elements in its places. */
 export const pieces = (id, nodes) => tables[language][id].split(/\{(\w+)\}/).map((part, index) => index % 2 ? nodes[part] : part).filter(part => part !== '');
 
-/** Words from the server: a message, several of them, or the project's own text. */
-export const say = value => Array.isArray(value) ? value.map(say).join(', ') : value?.id ? t(value.id, value.params) : value;
+/** Words from the server: a message, several of them, a plugin's own words in every language, or the project's own text. */
+export const say = value => Array.isArray(value) ? value.map(say).join(', ') : value?.id ? t(value.id, value.params) : value?.[language] ?? value;

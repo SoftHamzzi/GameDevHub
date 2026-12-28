@@ -11,8 +11,8 @@ import time
 from urllib.parse import unquote
 
 from hub_i18n import msg
+import plugins
 from project import json_object, text, under
-from reviews import INBOXES
 import trust
 
 PIPELINE = (
@@ -892,9 +892,8 @@ def describe_unit(project, name, note, owned, claims, lane, has_checks, build_st
 
 
 def snapshot(project):
-    inboxes = [dict(id=inbox.id, name=inbox.name, icon=inbox.icon, hub=inbox.hub, of=inbox.of, own=inbox.own) for inbox in INBOXES if inbox.hub in project.hubs]
     return dict(schema=2, project=project.name, engine=project.engine,
-                generated_at=datetime.now().astimezone().isoformat(timespec='seconds'), asks=project.asks,
+                generated_at=datetime.now().astimezone().isoformat(timespec='seconds'), asks=project.asks, moved=project.moved,
                 taste=project.taste is not None,
-                tools=inboxes + [dict(id=f'tool-{index}', name=tool['name']) for index, tool in enumerate(project.tools)],
+                tools=plugins.views(project),
                 agents=read_agents(project), design_plan=read_docs(project), code_arch=read_code(project), live_units=read_units(project))

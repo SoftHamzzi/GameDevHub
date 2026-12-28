@@ -10,6 +10,6 @@
   "agents": ".claude/agents",
   "lead": "CLAUDE.md",
   "code": ["MyGame/Source"],
-  "asset_hub": {"server": "C:/Tools/GameAssetHub/server.py"},
+  "plugins": {"asset-hub": {"server": "C:/Tools/GameAssetHub/server.py"}},
   "tools": [{"name": "Wiki", "url": "http://127.0.0.1:3000/"}]
 }

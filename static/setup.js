@@ -1,12 +1,11 @@
-/* The Setup page: project files, GameDevHub, GameAssetHub and ArtHarness, each with its state and one button.
+/* The Setup page: project files, GameDevHub, ArtHarness and the plugins, each with its state and one button.
    app.js opens it with the project's key on the container. */
 import { formatter, say, t } from './i18n.js';
 
-const RELEASES = 'https://github.com/SoftHamzzi/';
+const RELEASES = 'https://github.com/SoftHamzzi/GameDevHub/releases';
 const pictures = {
   kit: 'M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 7h17v12h-17zM3.5 12.5h6m5 0h6M9.5 11h5v3h-5z',
   hub: 'M3.5 11.5 12 4l8.5 7.5M6 10v10h12V10M10 20v-5.5h4V20',
-  assets: 'm12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   art: 'M12 3.500a8.500 8.500 0 1 0 0 17c1.300 0 2-.8 2-1.800 0-1.300-1-1.600-1-2.700 0-1 .8-1.700 2-1.700h2a3.500 3.500 0 0 0 3.500-3.500c0-4-3.800-7.300-8.500-7.300ZM7.500 12h.01M9.500 8h.01M14.500 8h.01',
   roles: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.6-4 3.7-6 7.5-6s6.9 2 7.5 6',
   rules: 'M12 3.5 19.5 6v5.5c0 4.5-3 7.5-7.5 9-4.5-1.5-7.5-4.5-7.5-9V6zM8.800 12l2.300 2.300 4.200-4.5',
@@ -19,8 +18,7 @@ const pictures = {
 };
 const tiles = {
   kit: { name: () => t('setup.kit'), text: 'setup.kit_text' },
-  hub: { name: () => 'GameDevHub', text: 'setup.hub_text', releases: 'GameDevHub/releases' },
-  assets: { name: () => 'GameAssetHub', text: 'setup.assets_text', releases: 'GameAssetHub/releases' },
+  hub: { name: () => 'GameDevHub', text: 'setup.hub_text' },
   art: { name: () => 'ArtHarness', text: 'setup.art_text' },
 };
 const states = { current: ['setup.state_current', 'good'], new: ['setup.state_new', 'info'], none: ['setup.state_none', 'warn'], unknown: ['setup.state_unknown'] };
@@ -28,7 +26,7 @@ const groups = { roles: 'setup.group_roles', rules: 'setup.group_rules', workflo
 const changes = { add: 'setup.count_add', update: 'setup.count_update', remove: 'setup.count_remove' };
 const parts = {
   art: ['setup.part_art', 'setup.part_art_text'], audio: ['setup.part_audio', 'setup.part_audio_text'], lfs: ['setup.part_lfs', 'setup.part_lfs_text'],
-  'asset-hub': ['setup.part_assets', 'setup.part_assets_text'], dashboard: ['setup.part_dashboard', 'setup.part_dashboard_text'], 'multi-account': ['setup.part_accounts', 'setup.part_accounts_text'],
+  dashboard: ['setup.part_dashboard', 'setup.part_dashboard_text'], 'multi-account': ['setup.part_accounts', 'setup.part_accounts_text'],
 };
 const engines = { unreal: 'Unreal Engine', unity: 'Unity', godot: 'Godot' };
 const helpers = { omp: 'omp', 'claude-code': 'Claude Code', codex: 'Codex', mixdog: 'Mixdog' };
@@ -51,7 +49,7 @@ function el(tag, attrs, ...children) {
 function picture(name, className = 'setup-icon') {
   const image = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   for (const [key, value] of Object.entries({ class: className, viewBox: '0 0 24 24', 'aria-hidden': 'true' })) image.setAttribute(key, value);
-  path.setAttribute('d', pictures[name]);
+  path.setAttribute('d', pictures[name] || name);  // A plugin brings its own drawing.
   image.append(path);
   return image;
 }
@@ -150,8 +148,10 @@ function trustQuestion() {
     this_pc && [el('label', {}, el('input', { type: 'checkbox', id: 'setup-known', checked: page.known === id, disabled: !!page.busy, onchange: event => { page.known = event.target.checked ? id : null; draw(); } }), t('setup.trust_tick')),
       el('div', { class: 'setup-actions' }, el('button', { type: 'button', class: 'primary', disabled: !!page.busy || page.known !== id, onclick: () => trust(id) }, t('setup.trust_yes')))]);
 }
+const pluginOf = id => page.view.plugins.find(plugin => plugin.id === id);
+const nameOf = part => parts[part.id] ? parts[part.id].map(id => t(id)) : pluginOf(part.id) ? [say(pluginOf(part.id).name), say(pluginOf(part.id).about)] : [part.id, part.text];
 function tile(name) {
-  const { view } = page, tool = view[name], { releases, text } = tiles[name];
+  const { view } = page, plugin = pluginOf(name), tool = plugin || view[name];
   const looking = page.busy === 'setup.checking' && tool.state === 'unknown';
   const [label, tone] = looking ? [page.busy] : states[tool.state];
   const actions = [];
@@ -162,26 +162,30 @@ function tile(name) {
       if (labels[tool.state]) actions.push(button(t(labels[tool.state]), () => look({}, name), ['none', 'new'].includes(tool.state) && 'primary'));
       if (tool.undo) actions.push(button(t('setup.undo'), () => undo(name), 'quiet'));
     } else if (tool.state === 'new' && !tool.why) actions.push(button(t('setup.update'), () => update(name), 'primary'));
-    else if (tool.state === 'new') actions.push(el('a', { href: RELEASES + releases, target: '_blank', rel: 'noopener noreferrer' }, t('setup.release_page')));
+    else if (plugin && tool.state === 'none') {
+      if (plugin.connects && view.kit.state !== 'none') actions.push(button(t('setup.connect'), () => look({ on: [name] }, 'kit'), 'primary'));
+    } else if (tool.state === 'new') actions.push(el('a', { href: plugin?.releases || RELEASES, target: '_blank', rel: 'noopener noreferrer' }, t('setup.release_page')));
   }
   return el('li', { class: 'setup-tile', 'data-state': tool.state },
-    el('span', { class: 'setup-picture' }, picture(name)),
-    el('h3', {}, tiles[name].name()),
-    el('p', { class: 'setup-about' }, t(text)),
+    el('span', { class: 'setup-picture' }, picture(plugin?.icon || name)),
+    el('h3', {}, plugin ? say(plugin.name) : tiles[name].name()),
+    el('p', { class: 'setup-about' }, plugin ? say(plugin.about) : t(tiles[name].text)),
     el('p', { class: 'setup-state' }, chip(t(label, { version: tool.latest }), tone), tool.version && el('span', { class: 'muted' }, tool.version)),
     tool.why && el('p', { class: 'setup-why' }, say(tool.why)),
     name === 'hub' && view.this_pc && el('label', { class: 'setup-auto' },
       el('input', { type: 'checkbox', role: 'switch', id: 'setup-auto', checked: view.auto, disabled: !!page.busy, onchange: event => automatic(event.target.checked) }), t('setup.automatic')),
     name === 'art' && el('p', { class: 'setup-why' }, t('setup.art_trial')),
-    name === 'assets' && tool.state === 'none' && el('p', { class: 'setup-why' }, t('setup.with_the_kit')),
+    plugin?.connects && tool.state === 'none' && view.kit.state === 'none' && el('p', { class: 'setup-why' }, t('setup.with_the_kit')),
     actions.length ? el('div', { class: 'setup-actions' }, actions) : null);
 }
 const screens = {
   tiles: () => [
     el('div', { class: 'setup-head' }, el('h2', { tabindex: -1 }, t('setup.title')), page.view.this_pc && button(t('setup.check'), () => check(true))),
     page.view.offline && el('p', { class: 'setup-note' }, t('setup.offline')),
+    page.view.moved && el('p', { class: 'setup-note' }, say(page.view.moved)),
     !page.view.trust.settled && trustQuestion(),
     el('ul', { class: 'setup-tiles' }, Object.keys(tiles).map(tile)),
+    page.view.plugins.length ? [el('h3', { class: 'setup-group' }, t('plugins')), el('ul', { class: 'setup-tiles' }, page.view.plugins.map(plugin => tile(plugin.id)))] : null,
     !page.view.this_pc && el('p', { class: 'setup-note' }, t('setup.on_the_pc'))],
   ask: () => [
     head(t(questions[page.plan.ask])),
@@ -221,11 +225,11 @@ function choice(file) {
   return el('li', { role: 'radiogroup', 'aria-label': file.path }, el('span', { class: 'mono' }, file.path),
     el('span', { class: 'setup-sides' }, option('setup.keep_mine', false), option('setup.use_new', true)), difference(file.diff));
 }
-/** The asset hub that is not connected to the AI tool, and the connections to another one that setup left alone or did not put back. */
-function connection({ not_connected: path, left = [], withheld = [], harness }) {
-  return path || left.length || withheld.length ? el('section', { class: 'setup-both' }, el('h3', {}, t('setup.hub_title')),
-    path && [el('p', {}, t('setup.hub_not_connected', { path })), el('p', {}, t('setup.hub_use_own')),
-      ['codex', 'mixdog'].includes(harness) && el('p', {}, t('setup.hub_snippet'))],
+/** The plugin that is not connected to the AI tool, and the connections to another copy of one that setup left alone or did not put back. */
+function connection({ not_connected: out, left = [], withheld = [], harness }) {
+  return out || left.length || withheld.length ? el('section', { class: 'setup-both' }, el('h3', {}, t('setup.hub_title')),
+    out && [el('p', {}, t('setup.hub_not_connected', { ...out, name: pluginOf(out.plugin)?.name || out.plugin })), el('p', {}, t('setup.hub_use_own', out)),
+      ['codex', 'mixdog'].includes(harness) && el('p', {}, t('setup.hub_snippet', out))],
     withheld.map(row => el('p', {}, t('setup.hub_withheld', row))), left.map(row => el('p', {}, t('setup.hub_left', row)))) : null;
 }
 function planned() {
@@ -248,7 +252,7 @@ function planned() {
       plan.harnesses.map(name => el('option', { value: name, selected: name === plan.harness }, helpers[name] || name))))) : el('p', { class: 'setup-note' }, t('setup.art_licence')),
     kit && el('details', { class: 'setup-parts', open: page.partsOpen ?? quiet, ontoggle: event => { page.partsOpen = event.target.open; } }, el('summary', {}, t('setup.choose_parts')),
       el('ul', {}, plan.parts.map(part => el('li', {}, el('label', {}, el('input', { type: 'checkbox', role: 'switch', id: `setup-part-${part.id}`, checked: part.on, disabled: !!page.busy, onchange: () => flip(part) }),
-        el('span', {}, el('b', {}, parts[part.id] ? t(parts[part.id][0]) : part.id), el('small', {}, parts[part.id] ? t(parts[part.id][1]) : part.text))))))),
+        el('span', {}, el('b', {}, nameOf(part)[0]), el('small', {}, nameOf(part)[1]))))))),
     both.length ? el('section', { class: 'setup-both' }, el('h3', {}, t('setup.choose_title', { count: both.length })), el('p', {}, t('setup.choose_text')),
       both.length > 1 && el('div', { class: 'setup-actions' }, button(t('setup.all_mine'), () => taking([])), button(t('setup.all_new'), () => taking(both.map(file => file.path)))),
       el('ul', {}, both.map(choice))) : null,

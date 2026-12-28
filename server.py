@@ -1,7 +1,7 @@
 """Serve the dashboard on this computer only. Phone access is a choice the person makes in the settings."""
 
 import argparse
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 import gzip
 from hashlib import sha256
 from html import escape
@@ -18,9 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.error import HTTPError
-from urllib.parse import parse_qs, urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 try:
@@ -32,12 +30,13 @@ sys.dont_write_bytecode = True
 from hub_i18n import LOCALES, Told, msg, say, supported, table
 import kit
 import phone
+import plugins
+from programs import BACKGROUND, CLEAN, LOOPBACK, THIS_PC, ToolError, fetch, local_page
 from project import VALUES, ConfigError, Settings, json_object, project_key
 import reviews
 from snapshot import CODE_SUFFIXES, fact_lines, find_picture, picture_refs, snapshot
 import trust
 
-LOOPBACK = '127.0.0.1'
 PORT = 4174
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / 'static'
@@ -45,10 +44,7 @@ MAX_DOC = 2 * 1024 * 1024
 APP_ID = 'gamedevhub'
 # Tells a server started from an older copy or another folder apart from this one.
 BUILD = sha256(b'\0'.join([str(HERE).encode('utf-8', 'surrogatepass'),
-                           *(path.read_bytes() for path in sorted(HERE.glob('*.py')) if not path.name.startswith('test_'))])).hexdigest()[:16]
-ASSET_PORTS = range(8765, 8773)  # GameAssetHub starts at 8765 and moves up when a port is taken.
-HUB_APP_PATH = '/assethub/'  # Where its installed app lives.
-FRAMES_AFAR = (1, 6, 0)  # The first asset hub that lets a dashboard on another device show its page.
+                           *(path.read_bytes() for path in sorted([*HERE.glob('*.py'), *HERE.glob('plugins/**/*.py')]) if not path.name.startswith('test_'))])).hexdigest()[:16]
 MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
                '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.m4a': 'audio/mp4'}
 # Android tells installed web apps on one computer apart by path, not by port, so the installed app lives below its own.
@@ -62,7 +58,6 @@ ASSETS = {APP_PATH: ('index.html', 'text/html'), '/app.css': ('app.css', 'text/c
           **{f'/{name}.png': (f'{name}.png', 'image/png') for name in ('icon-192', 'icon-512', 'icon-maskable', 'apple-touch-icon')}}
 OFFLINE_WORDS = ('title', 'text', 'step_pc', 'step_hub', 'step_tailscale', 'running_title', 'running_text', 'off_title', 'off_text', 'again')
 PICTURE_WIDTHS = ('320', '640', '1440')
-THIS_PC = (LOOPBACK, 'localhost')
 MAX_BODY = 16384
 MAX_REQUESTS = 64  # At once. A browser opens about six connections for each page.
 PATIENCE = 20  # Seconds for a whole request to arrive, and for each piece of the answer to be taken.
@@ -71,15 +66,6 @@ WATCH, WATCH_TASTE = 30, 300  # Seconds between two looks at the projects' tools
 # and between two questions to GitHub.
 UPDATE_FIRST, UPDATE_TURN, UPDATE_EVERY = 60, 60 * 60, 24 * 60 * 60
 NO_REVIEWS = {'inboxes': []}
-# A project's program runs from its approved files. Prepared code that lies beside them is not used, and none is written.
-CLEAN = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPYCACHEPREFIX': str(HERE / '__pycache__/projects')}
-BACKGROUND = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL,
-              **({'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-                 if sys.platform == 'win32' else {'start_new_session': True})}
-
-
-class ToolError(Told, RuntimeError):
-    """A program this dashboard starts did not do its part."""
 
 
 def allowed_path(path, project):
@@ -196,7 +182,7 @@ class MapServer(ThreadingHTTPServer):
         self.scans = {}
         self.cache = {}
         self.known = {}  # The last answers about the projects' tools, for the devices that only get to see them.
-        self.hub_versions = {}
+        self.plugin_versions = {}
         self.taste_media = {}
         self.review_files = {}
         self.review_models = {}
@@ -275,9 +261,8 @@ class MapServer(ThreadingHTTPServer):
             answer = self.taste_view(project)
         elif at == 'reviews':
             answer = self.review_view(project, host is None)
-        elif at in HUBS:
-            find, state, from_afar = HUBS[at]
-            answer = state(project, host) if host else from_afar(find(project), self.server_port)
+        elif plugin := plugins.PLUGINS.get(at):
+            answer = plugin.state(project, host) if host else plugin.from_afar(project, self.server_port)
         else:
             url = project.tools[int(at.removeprefix('tool-'))]['url']
             running = local_page(url, f'http://{host or LOOPBACK}')
@@ -349,7 +334,7 @@ class MapServer(ThreadingHTTPServer):
                     self.known.pop((project.key, at, False), None)
 
     def review_model(self, name, source):
-        """The asset hub's own picture of a model, or None. It is asked for once."""
+        """A plugin's own picture of a model, or None. It is asked for once."""
         if name not in self.review_models:
             with fetch(source, timeout=10) as response:
                 if (kind := response.headers.get_content_type()) not in MEDIA_TYPES.values():
@@ -379,13 +364,13 @@ class MapServer(ThreadingHTTPServer):
         done = self.kit.change(project, change)
         if self.kit.latest is not known:  # It has asked GitHub anew. An older answer must not undo what is heard since.
             self.heard_of(self.kit.latest.get('hub'))
-        if change['do'] == 'check' and project.asset_hub:
-            self.hub_versions[project.key] = asset_hub_version(running_asset_hub(project))
+        if change['do'] == 'check':
+            self.plugin_versions[project.key] = {plugin.id: plugin.version(url) for plugin in plugins.of(project) if (url := plugin.running(project))}
         elif change['do'] in ('apply', 'undo') and change.get('tool', 'kit') == 'kit':
             # The person pressed the button that wrote these two. A program is never allowed this way.
             with self.settings_lock:
                 project = self.settings.load(project.folder)
-                self.settings.allow(project, {str(project.root / name) for name in ('hub_config.json', VALUES)})
+                self.settings.allow(project, {str(project.root / name) for name in (VALUES, *(plugin.settings_file for plugin in plugins.PLUGINS.values() if plugin.settings_file))})
         return done
 
     def phone_state(self):
@@ -429,16 +414,16 @@ class MapServer(ThreadingHTTPServer):
     def review_view(self, project, afar):
         """What waits for a choice or an answer, by inbox. Another device gets it only while the hub itself lets that device in."""
         lists, sections, files = {}, [], {}
-        for name in project.hubs:
-            find, _, from_afar = HUBS[name]
-            url = find(project)
-            if url and (not afar or from_afar(url)['address']):
-                lists[name] = url, reviews.listed(url, fetch)
-        for inbox in reviews.INBOXES:
-            section = dict(id=inbox.id, running=inbox.hub in lists, items=[])
+        inboxes = plugins.inboxes(project)
+        for plugin in {plugin.id: plugin for _, plugin, _ in inboxes}.values():
+            url = plugin.running(project)
+            if url and (plugin.from_afar(project, self.server_port)['address'] if afar else plugin.works(plugin.version(url))):
+                lists[plugin.id] = url, plugin.waiting(url)
+        for view, plugin, questions in inboxes:
+            section = dict(id=view, running=plugin.id in lists, items=[])
             if section['running']:
-                url, listed = lists[inbox.hub]
-                mine = [item for item in listed if inbox.takes(item)]
+                url, listed = lists[plugin.id]
+                mine = [item for item in listed if bool(item.get('question')) == questions]
                 section['items'], shown = reviews.cards(project.root, url, mine)
                 files.update(shown)
                 if saved := reviews.unsent(mine):
@@ -624,9 +609,9 @@ class MapHandler(BaseHTTPRequestHandler):
         elif route == '/api/open-file':
             if (project := self.project(params)) and (body := self.body('path')):
                 self.open_file(project, body['path'])
-        elif route == '/api/asset-hub/start':
+        elif named := re.fullmatch(r'/api/plugins/([a-z0-9-]+)/start', route):
             if project := self.project(params):
-                self.start_hub(project)
+                self.start_plugin(project, named[1])
         elif route == '/api/look':
             if (project := self.project(params)) and (body := self.body('at')):
                 self.look(project, body['at'])
@@ -768,7 +753,7 @@ class MapHandler(BaseHTTPRequestHandler):
                 self.reply(NO_REVIEWS)
 
     def review_picture(self, project, name, width):
-        source = self.server.review_files.get(project.key, {}).get(name) if project.asset_hub else None
+        source = self.server.review_files.get(project.key, {}).get(name) if project.plugins else None
         if isinstance(source, Path):
             return self.send_media(project, source, width)
         try:
@@ -783,7 +768,7 @@ class MapHandler(BaseHTTPRequestHandler):
         try:
             done = [self.server.change_setup(project, change) for change in changes]
             project = self.server.settings.load(project.folder)  # A change can have written its settings.
-            view = self.server.kit.view(project, self.server.hub_versions.get(project.key))
+            view = self.server.kit.view(project, self.server.plugin_versions.get(project.key))
             asked = dict(settled=project.settled, **question(project))
         except (Told, OSError) as error:
             self.reject(HTTPStatus.BAD_GATEWAY, problem(error))
@@ -792,7 +777,7 @@ class MapHandler(BaseHTTPRequestHandler):
         else:
             restart = bool(done) and done[0].get('updated') == 'hub'
             self.server.again |= restart
-            self.reply(dict(this_pc=self.on_this_pc, trust=asked, auto=self.server.settings.read()['auto_update'],
+            self.reply(dict(this_pc=self.on_this_pc, trust=asked, moved=project.moved, auto=self.server.settings.read()['auto_update'],
                             **view, **(done[0] if done else {})))
             if restart:
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -819,16 +804,17 @@ class MapHandler(BaseHTTPRequestHandler):
         else:
             self.send_media(project, path, width, 'taste_file_unknown', outside=True)
 
-    def start_hub(self, project):
-        if not project.asset_hub:
-            return self.not_there('asset-hub')
+    def start_plugin(self, project, name):
+        if name not in project.plugins:
+            return self.not_there(name)
+        plugin = plugins.PLUGINS[name]
         try:
             with self.server.hub_lock:
-                start_asset_hub(project, self.headers['Host'])
+                plugin.start(project, self.headers['Host'])
         except (ToolError, OSError) as error:
             self.reject(HTTPStatus.BAD_GATEWAY, problem(error))
         else:
-            self.reply(asset_hub_state(project, self.headers['Host']))
+            self.reply(plugin.state(project, self.headers['Host']))
 
     def open_file(self, project, value):
         path = self.doc(project, value)
@@ -855,7 +841,7 @@ def question(project):
 
 def places_of(project):
     """What of a project can be looked at beside its own files."""
-    return [*(['taste'] if project.taste else []), *project.hubs, *(['reviews'] if project.hubs else []), *(f'tool-{index}' for index in range(len(project.tools)))]
+    return [*(['taste'] if project.taste else []), *project.plugins, *(['reviews'] if plugins.inboxes(project) else []), *(f'tool-{index}' for index in range(len(project.tools)))]
 
 
 def run_taste(project, *arguments):
@@ -896,39 +882,6 @@ def taste_arguments(change):
     raise ValueError
 
 
-class Stay(HTTPRedirectHandler):
-    """An answer that sends the request somewhere else is not followed."""
-    def redirect_request(self, *_):
-        return None
-
-
-def fetch(url, *, timeout, **options):
-    """Ask a program on this PC. No other computer is ever asked, not through an answer either."""
-    if urlsplit(url).hostname not in THIS_PC:
-        raise ValueError
-    return build_opener(ProxyHandler({}), Stay).open(Request(url, **options), timeout=timeout)
-
-
-def local_page(url, origin):
-    """Whether the page answers, and whether it lets this dashboard show it in a frame."""
-    try:
-        # The same request a frame on this dashboard makes: the page decides who may show it.
-        answer = fetch(url, timeout=0.6, headers={'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe'})
-    except HTTPError as error:
-        answer = error
-    except (OSError, ValueError):
-        return None
-    with answer:
-        if answer.code == 404:
-            return None
-        # Where the page really is, so a frame can move inside it without loading it again.
-        page = urljoin(url, answer.headers.get('Location', '')) if 300 <= answer.code < 400 else url
-        allowed = re.search(r'frame-ancestors([^;]*)', answer.headers.get('Content-Security-Policy', ''))
-        embeddable = answer.code < 400 and urlsplit(page)[:2] == urlsplit(url)[:2] and (
-            bool({'*', origin, origin.rpartition(':')[0] + ':*'} & set(allowed[1].split())) if allowed else 'X-Frame-Options' not in answer.headers)
-    return dict(url=url, page=page if embeddable else url, embeddable=embeddable)
-
-
 def tool_from_afar(url):
     """A tool as another device sees it: its private HTTPS address, when Tailscale has one for its port."""
     address = None
@@ -939,129 +892,6 @@ def tool_from_afar(url):
         except phone.PhoneError:
             pass  # Without an answer there is no address to offer.
     return dict(this_pc=False, running=bool(url), address=address)
-
-
-def hub_notifications(url, address):
-    """How many devices the asset hub tells about new review requests, and where each device turns that on.
-    It keeps its list when its key is lost, but then it can tell none of them. None for an older hub without notifications."""
-    try:
-        with fetch(url + '/api/notifications', timeout=2) as response:
-            state = json.loads(response.read(65536))
-        told = sum(not device['paused'] for device in state['devices']) if state['available'] and state['key'] else 0
-        return dict(devices=told, address=f'{address}#notifications')
-    except (OSError, ValueError, LookupError, TypeError):
-        return None
-
-
-def asset_hub_version(url):
-    """What a running asset hub says it is, for a project whose own program starts it from somewhere else."""
-    try:
-        with fetch(f'{url}/api/update', timeout=2) as response:
-            version = json.loads(response.read(65536))['version']
-    except (OSError, ValueError, LookupError, TypeError):
-        return None
-    return version if kit.number(version) else None
-
-
-def asset_hub_from_afar(url, port=None):
-    """The asset hub as another device sees it. It lets devices in through one approved address, so only it can name that.
-    `frames` says whether it lets the dashboard at this port show its page there."""
-    address, frames = None, False
-    if url:
-        try:
-            # The hub asks Tailscale before it answers.
-            with fetch(url + '/api/phone', timeout=15) as response:
-                access = json.loads(response.read(65536))
-            if access['state'] == 'on':  # In any other state the address is only a proposal.
-                address = access['address'] + HUB_APP_PATH
-                here = port and local_page(url + '/', f'http://{LOOPBACK}:{port}')
-                frames = bool(here and here['embeddable'] and (kit.number(asset_hub_version(url)) or ()) >= FRAMES_AFAR)
-        except (OSError, ValueError):
-            pass  # An older hub has no phone access.
-    return dict(this_pc=False, running=bool(url), address=address, frames=frames, notifications=hub_notifications(url, address) if address else None)
-
-
-def hub_files(project):
-    """The hub's own program and settings file. Either can be missing."""
-    hub = project.asset_hub
-    script = project.root / hub['server'] if 'server' in hub else None
-    # Without a named file the hub looks in the project folder, then beside its program.
-    options = [Path(hub['config'])] if 'config' in hub else [trust.within(project.root, 'hub_config.json'), script and script.with_name('hub_config.json')]
-    return script if script and trust.is_file(script) else None, next((path for path in options if path and path.is_file()), None)
-
-
-def running_asset_hub(project):
-    """Find the hub that shows this project, by the name it makes from its settings file and folder.
-
-    A settings file inside the project is enough. One from elsewhere can serve several projects, so the folder counts too.
-    An older hub does not say its project, so it is used only at a written address. A written address alone is the
-    person's own choice of hub; with a program to start as well, another project's hub there is not the right one.
-    """
-    root, config = project.root.resolve(), hub_files(project)[1]
-    config = config and config.resolve()
-    names = [root] if config is None else [config] if config.is_relative_to(root) else [config, root]
-    wanted = sha256('\0'.join(map(os.path.normcase, names)).encode('utf-8', 'surrogatepass')).hexdigest()
-    address = project.asset_hub.get('url')
-
-    def probe(port):
-        url = f'http://{LOOPBACK}:{port}'
-        try:
-            with fetch(url + '/api/config', timeout=0.6) as response:
-                found = json.loads(response.read(65536))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(found, dict) or not {'title', 'markup_prefix'} <= found.keys():
-            return None
-        shown = found.get('project')
-        return url if shown == wanted or address and (shown is None or 'server' not in project.asset_hub) else None
-
-    if address:
-        return probe(urlsplit(address).port)
-    with ThreadPoolExecutor(len(ASSET_PORTS)) as pool:
-        return next(filter(None, pool.map(probe, ASSET_PORTS)), None)
-
-
-def hub_command(project, host):
-    """Arguments that start the hub for exactly this project. Without a known program they still tell a person what to run."""
-    script, _ = hub_files(project)
-    hub = project.asset_hub
-    command = [str(script or 'server.py'), '--repo-root', str(project.root)]
-    if 'config' in hub:
-        command += ['--config', str(project.root / hub['config'])]
-    # Older hubs reject the option that lets this dashboard show them.
-    if script is None or b"'--embed-origin'" in script.read_bytes():
-        command += ['--embed-origin', f'http://{host}']
-    if 'url' in hub:
-        command += ['--port', str(urlsplit(hub['url']).port)]
-    return [*command, '--no-browser']
-
-
-def asset_hub_state(project, host):
-    url = running_asset_hub(project)
-    return dict(this_pc=True, running=local_page(url + '/', f'http://{host}') if url else None, can_start=hub_files(project)[0] is not None,
-                command=subprocess.list2cmdline(['python', *hub_command(project, host)]),
-                notifications=hub_notifications(url, url + HUB_APP_PATH) if url else None)
-
-
-# How to find each program that holds an inbox (reviews.py), and how it looks from this PC and from another device.
-HUBS = {'asset-hub': (running_asset_hub, asset_hub_state, asset_hub_from_afar)}
-
-
-def start_asset_hub(project, host):
-    if url := running_asset_hub(project):
-        return url
-    if (script := hub_files(project)[0]) is None:
-        raise ToolError(msg('hub_no_program'))
-    if not project.unchanged(script):
-        raise ToolError(msg('program_changed'))
-    process = subprocess.Popen([sys.executable, *hub_command(project, host)], cwd=project.root, env={**os.environ, **CLEAN}, **BACKGROUND)
-    for _ in range(60):
-        if url := running_asset_hub(project):
-            return url
-        if process.poll() is not None:
-            break
-        time.sleep(0.2)
-    raise ToolError(msg('hub_not_started'))
 
 
 def running_build(url):
@@ -1114,7 +944,7 @@ def main():
     parser.add_argument('--port', type=int, default=PORT, help=say(msg('cli_port', port=PORT)))
     launch = parser.add_mutually_exclusive_group()
     launch.add_argument('--no-open', action='store_true', help=say(msg('cli_no_open')))
-    launch.add_argument('--asset-hub', action='store_true', help=say(msg('cli_asset_hub')))
+    launch.add_argument('--plugin', choices=plugins.PLUGINS, help=say(msg('cli_plugin')))
     launch.add_argument('--stop', action='store_true', help=say(msg('cli_stop')))
     args = parser.parse_args()
     if not (0 if args.no_open else 1) <= args.port <= 65535:
@@ -1132,11 +962,11 @@ def main():
             print('\n'.join(''.join(letter if letter.isprintable() else '?' for letter in line) for line in lines))
             return
         project = settings.add(args.project) if args.project else None
-        if args.asset_hub:
+        if args.plugin:
             project = project or settings.load(settings.folder() or parser.error(say(msg('cli_which_project'))))
-            if not project.asset_hub:
-                sys.exit(say(msg('cli_not_trusted' if project.asks else 'cli_no_asset_hub')))
-            open_external_url(start_asset_hub(project, f'{LOOPBACK}:{args.port}'))
+            if args.plugin not in project.plugins:
+                sys.exit(say(project.moved or msg('cli_not_trusted' if project.asks else 'cli_no_plugin', name=args.plugin)))
+            open_external_url(plugins.PLUGINS[args.plugin].start(project, f'{LOOPBACK}:{args.port}'))
             return
     except Told as error:
         sys.exit(str(error))

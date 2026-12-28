@@ -1,4 +1,4 @@
-/* Color tokens and control shapes match GameAssetHub, so both tools read as one set. */
+/* Color tokens and control shapes match the hubs shown inside, so they read as one set. */
 :root {
   color-scheme:light dark;
   --bg:light-dark(#f0f2f7,#0d0e12); --panel:light-dark(#fff,#14151c); --panel-elevated:light-dark(#fafbff,#171820); --surface:light-dark(#e9edf7,#1d1f2a);
@@ -164,7 +164,7 @@ kbd {font-size:10px;color:var(--muted)}
 .views .count[data-tone] {min-width:22px;padding:1px 6px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:700;text-align:center}
 .views .count:empty {display:none}
 /* The views under "More" are for looking things up, so they stand back. */
-.views h2~button:not([aria-selected=true]) {color:var(--muted)}
+#quiet-heading~button:not([aria-selected=true]) {color:var(--muted)}
 .center {min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
 .center:focus-visible {outline:none}
 .scroll {position:relative;flex:1;min-height:0;overflow:auto}
@@ -580,7 +580,7 @@ pre {margin:0;padding:9px 11px;border:1px solid var(--border);border-radius:7px;
   .matrix :is(th,td).role {min-width:132px}
 }
 
-/* Christmas theme. Its colors are the christmas row at the top; GameAssetHub draws the same decorations.
+/* Christmas theme. Its colors are the christmas row at the top; the hubs shown inside can draw the same decorations.
    Decorations never take clicks, sit clear of text and controls, and move by transform and opacity alone. */
 
 /* Berry red is the main action; gold (--accent) marks selection and focus. */

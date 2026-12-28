@@ -1,7 +1,7 @@
-"""The Setup page: the project's agent files from GameDevKit, newer releases of GameDevHub and GameAssetHub, and the
+"""The Setup page: the project's agent files from GameDevKit, newer releases of GameDevHub and its plugins, and the
 optional skill of ArtHarness.
 
-Everything from the network comes from four fixed repositories, and only from their release tags. A release is
+Everything from the network comes from fixed repositories, these three and one of each plugin, and only from their release tags. A release is
 downloaded into a new folder of the owner's own and checked there before it takes the old one's place. GameDevKit's
 own setup.py and pack.py decide and write what changes in a project. What they wrote is recorded in the owner's folder
 too: a record found in a project is only a hint.
@@ -20,16 +20,19 @@ import time
 from urllib.parse import urlsplit
 
 from hub_i18n import Told, msg
+import plugins
+from programs import number
 from project import json_object, project_key
 import trust
 
 HERE = Path(__file__).resolve().parent
 OWNER = 'https://github.com/SoftHamzzi/'
-SOURCES = {'kit': OWNER + 'GameDevKit.git', 'hub': OWNER + 'GameDevHub.git', 'assets': OWNER + 'GameAssetHub.git', 'art': OWNER + 'ArtHarness.git'}
+SOURCES = {'kit': OWNER + 'GameDevKit.git', 'hub': OWNER + 'GameDevHub.git', 'art': OWNER + 'ArtHarness.git',
+           **{name: plugin.repository for name, plugin in plugins.PLUGINS.items()}}
 OLDEST_KIT = (1, 1, 0)  # The first one that says what it would change.
 PROTOCOL = 1
 FRESH = 600  # Seconds an answer about new releases is used again, unless the person asks.
-OLD_PLACE = '.hub/vendor/GameAssetHub'  # Where GameDevKit 1.0.0 put it, inside the project. Its next setup leaves that one.
+OLD_PLACE = '.hub/vendor'  # Where GameDevKit 1.0.0 put a plugin's program, inside the project. Its next setup leaves that one.
 ART_SKILL = 'skills/art-direction'  # The one folder of ArtHarness that goes into a project.
 ART = 'art-direction'
 # An AI tool's folder in a project, and where that tool looks for skills.
@@ -82,11 +85,6 @@ def git(*args, folder=None, fails=None, timeout=20, local=False):
             raise SetupError(fails)
         return None
     return done.stdout.strip()
-
-
-def number(version):
-    """'1.10.0' as something to compare, or None."""
-    return tuple(map(int, version.split('.'))) if isinstance(version, str) and re.fullmatch(r'\d{1,6}\.\d{1,6}\.\d{1,6}', version) else None
 
 
 def releases(name):
@@ -237,24 +235,17 @@ class Setup:
             except SetupError:
                 latest['art'] = None
             self.latest, self.why = latest, why_not(HERE) if state_of(version_of(HERE), latest['hub']) == 'new' else None
-            if all(latest[name] for name in SOURCES if name != 'art'):  # ArtHarness may have no release yet.
+            if latest['kit'] and latest['hub']:  # The others may have no release yet.
                 self.checked = time.monotonic()
 
-    def view(self, project, asset_version=None):
-        """The four tiles, from files of this computer and what the last check found."""
+    def view(self, project, running=None):
+        """The tiles, from files of this computer and what the last check found. `running` holds the versions plugins say they are."""
         root, installed = project.root, self.kit_version(project.root)
         latest = {name: self.latest.get(name) for name in SOURCES}
         own = version_of(HERE)
         hub = dict(version=own, latest=latest['hub'], state=state_of(own, latest['hub']))
         if hub['state'] == 'new':
             hub['why'] = self.why
-        folder = self.asset_folder(project)
-        version = (version_of(folder) if folder else None) or (asset_version if project.asset_hub else None)
-        assets = dict(version=version, latest=latest['assets'], state=state_of(version, latest['assets']))
-        if assets['state'] == 'new':
-            assets['why'] = None if project.own_hub else msg('setup.with_the_kit' if folder == root / OLD_PLACE else 'setup.elsewhere')
-        elif project.asset_hub and not version:
-            assets['state'] = 'unknown'  # It is set up, but it is not running and does not say which one it is.
         offline = bool(self.latest) and not any(self.latest.values())
         folders = art_folders(root)
         version = min(filter(None, folders.values()), key=number, default=None)
@@ -264,10 +255,24 @@ class Setup:
         elif not version and self.latest and not latest['art'] and not offline:
             art['why'] = msg('setup.art_no_release')
         return dict(kit=dict(version=installed, latest=latest['kit'], state=state_of(installed, latest['kit']), undo=self.can_undo(root)),
-                    hub=hub, assets=assets, art=art, offline=offline)
+                    hub=hub, art=art, plugins=[self.plugin_view(project, plugin, latest[plugin.id], running or {}) for plugin in plugins.PLUGINS.values()], offline=offline)
 
-    def asset_folder(self, project):
-        named = (project.asset_hub or {}).get('server')
+    def plugin_view(self, project, plugin, latest, running):
+        used, folder = plugin.id in project.plugins, self.plugin_folder(project, plugin)
+        version = (version_of(folder) if folder else None) or (running.get(plugin.id) if used else None)
+        view = dict(id=plugin.id, name=plugin.name, about=plugin.about, icon=plugin.icon, releases=plugin.repository.removesuffix('.git') + '/releases',
+                    connects=bool(plugin.kit_folder), version=version, latest=latest, state=state_of(version, latest))
+        if view['state'] == 'new':
+            view['why'] = None if plugin.id in project.kept else msg('setup.with_the_kit') if folder == self.old_place(project, plugin) else msg('setup.elsewhere', name=plugin.name)
+        elif used and not version:
+            view['state'] = 'unknown'  # It is set up, but it is not running and does not say which one it is.
+        return view
+
+    def old_place(self, project, plugin):
+        return plugin.kit_folder and project.root / OLD_PLACE / plugin.kit_folder
+
+    def plugin_folder(self, project, plugin):
+        named = project.plugins.get(plugin.id, {}).get('server')
         folder = named and Path(named).parent
         return folder if folder and trust.is_file(folder / 'server.py') else None
 
@@ -278,7 +283,7 @@ class Setup:
         do, tool = change.get('do'), change.get('tool', 'kit')
         options = {'harness', 'engine_project', 'on', 'off'} if tool == 'kit' else set()
         allowed = {'check': {'again'}, 'plan': {'tool', *options}, 'undo': {'tool'}, 'update': {'tool'}, 'apply': {'tool', 'id', 'take', *options}}
-        if not isinstance(do, str) or do not in allowed or set(change) - {'do'} - allowed[do] or tool not in (('hub', 'assets') if do == 'update' else ('kit', 'art')):
+        if not isinstance(do, str) or do not in allowed or set(change) - {'do'} - allowed[do] or tool not in (('hub', *plugins.PLUGINS) if do == 'update' else ('kit', 'art')):
             raise ValueError
         if do != 'check' and tool != 'hub':
             if not project.settled:
@@ -318,15 +323,16 @@ class Setup:
 
     def update(self, project, tool):
         self.know()
-        folder = HERE if tool == 'hub' else self.asset_folder(project)
+        plugin = plugins.PLUGINS.get(tool)
+        folder = self.plugin_folder(project, plugin) if plugin else HERE
         version = self.latest.get(tool)
         if not version:
             raise SetupError(msg('setup.no_network'))
-        if tool == 'assets' and not project.own_hub:
-            raise SetupError(msg('setup.elsewhere'))
+        if plugin and tool not in project.kept:
+            raise SetupError(msg('setup.elsewhere', name=plugin.name))
         if state_of(version_of(folder), version) != 'new':
             pass
-        elif tool == 'assets':
+        elif plugin:
             self.get_kit()
             self.run_setup(project, '--update-tools')
         else:
@@ -420,9 +426,13 @@ class Setup:
         return packed
 
     def run_setup(self, project, *options):
-        own = self.folder / 'tools/GameAssetHub'  # The only copy the kit connects to the AI tool.
-        folder = self.asset_folder(project) if (project.asset_hub or {}).get('server') else own
-        named = [f'--asset-hub-dir={own if folder == project.root / OLD_PLACE else folder}'] if folder else []
+        named = []
+        for plugin in plugins.PLUGINS.values():
+            if plugin.kit_folder:
+                own = self.folder / 'tools' / plugin.kit_folder  # The only copy the kit connects to the AI tool.
+                folder = self.plugin_folder(project, plugin) if 'server' in project.plugins.get(plugin.id, {}) else own
+                if folder:
+                    named.append(f'--{plugin.id}-dir={own if folder == self.old_place(project, plugin) else folder}')
         # The owner allowed this project to name that folder, and the values it brings.
         return self.run_kit('setup.py', project, f'--dashboard-dir={HERE}', *named, '--own-values', '--fetch=missing', '--json', *options)
 

@@ -15,9 +15,10 @@ from unittest.mock import patch
 import kit
 from hub_i18n import msg
 import phone
+import programs
 import server
 from server import MapServer
-from test_dashboard import AFAR, ServerCase, serving
+from test_dashboard import AFAR, ServerCase, asset_hub_at, serving
 from test_kit import SetupCase, git
 from test_reviews import PNG, PictureCase
 
@@ -97,20 +98,20 @@ class StrangerTests(StrangerCase):
         self.program('tools/taste.py')
         self.program('tools/server.py')
         self.put('hub_config.json', {})
-        for settings in ({'taste': {'tool': 'tools/taste.py'}}, {'asset_hub': {'server': 'tools/server.py'}}):
+        for settings in ({'taste': {'tool': 'tools/taste.py'}}, {'plugins': {'asset-hub': {'server': 'tools/server.py'}}}):
             self.names(**settings)
-            with self.subTest(settings), serving(MapServer(0, self.settings)) as running, patch.object(server, 'ASSET_PORTS', []):
+            with self.subTest(settings), serving(MapServer(0, self.settings)) as running, asset_hub_at():
                 self.settings.write(phone_access=True)
                 running.look_for_others() if hasattr(running, 'look_for_others') else None
                 for method, path, body in (('GET', '/api/snapshot', None), ('GET', '/api/taste', None), ('GET', '/api/taste/media?file=x', None), ('GET', '/api/tool?id=asset-hub', None),
                                            ('GET', '/api/reviews', None), ('GET', '/api/setup', None), ('POST', '/api/look', {'at': 'taste'}), ('POST', '/api/look', {'at': 'asset-hub'}),
-                                           ('POST', '/api/taste', {'change': {'paused': True}}), ('POST', '/api/asset-hub/start', {})):
+                                           ('POST', '/api/taste', {'change': {'paused': True}}), ('POST', '/api/plugins/asset-hub/start', {})):
                     self.request(running, method, path, body)
                     self.assertFalse(self.ran.exists(), path)
 
     def test_no_address_the_project_names_is_asked(self):
         listener = Listener()
-        self.names(asset_hub={'url': listener.url}, tools=[{'name': 'x', 'url': listener.url}])
+        self.names(plugins={'asset-hub': {'url': listener.url}}, tools=[{'name': 'x', 'url': listener.url}])
         with serving(listener.server), serving(MapServer(0, self.settings)) as running:
             data = self.request(running, 'GET', '/api/snapshot')[1]
             for path in ('/api/tool?id=asset-hub', '/api/tool?id=tool-0', '/api/reviews'):
@@ -150,7 +151,7 @@ class StrangerTests(StrangerCase):
                 patch.object(os, 'stat', lambda path, *a, **k: looked.append(str(path)) or stat(path, *a, **k)), \
                 patch.object(os.path, 'realpath', lambda path, *a, **k: looked.append(str(path)) or find(self.folder if 'nobody' in str(path) else path, *a, **k)):
             for share in ('//nobody.invalid/share/x', r'\\?\UNC\nobody.invalid\share\x', '//nobody.invalid@80/share/x'):
-                for settings in ({'taste': {'tool': share}}, {'asset_hub': {'server': share}}, {'asset_hub': {'config': share}}, {'root': share}):
+                for settings in ({'taste': {'tool': share}}, {'plugins': {'asset-hub': {'server': share}}}, {'plugins': {'asset-hub': {'config': share}}}, {'root': share}):
                     self.names(**settings)
                     with self.subTest(settings):
                         status, answer = self.request(running, 'GET', '/api/snapshot')
@@ -177,12 +178,12 @@ class StrangerTests(StrangerCase):
         there = Listener()
         here = Listener(sends_to=there.url + '/secret')
         with serving(there.server), serving(here.server):
-            server.local_page(here.url, 'http://127.0.0.1:4174')
+            programs.local_page(here.url, 'http://127.0.0.1:4174')
             with self.assertRaises(OSError):
-                server.fetch(here.url, timeout=2)
+                programs.fetch(here.url, timeout=2)
         self.assertEqual((here.asked, there.asked), (['/', '/'], []))
-        with patch.object(server, 'build_opener', side_effect=AssertionError('nobody is asked')), self.assertRaises(ValueError):
-            server.fetch('http://192.0.2.1/', timeout=0.1)
+        with patch.object(programs, 'build_opener', side_effect=AssertionError('nobody is asked')), self.assertRaises(ValueError):
+            programs.fetch('http://192.0.2.1/', timeout=0.1)
 
 
 class PhoneTests(StrangerCase):
@@ -194,7 +195,7 @@ class PhoneTests(StrangerCase):
         self.trusted()
         self.settings.write(phone_access=True)
         paths = ('/api/taste', '/api/taste/media?file=x', '/api/tool?id=asset-hub', '/api/tool?id=tool-0', '/api/reviews', '/api/reviews/picture?file=x', '/api/setup', '/api/phone')
-        with serving(listener.server), serving(MapServer(0, self.settings)) as running, patch.object(server, 'ASSET_PORTS', [listener.server.server_port]), \
+        with serving(listener.server), serving(MapServer(0, self.settings)) as running, asset_hub_at(listener.server.server_port), \
                 patch.object(running.door, 'private', return_value=True), patch.object(phone, 'addresses', return_value={}):
             for path in paths:
                 self.request(running, 'GET', path, **AFAR)
@@ -257,7 +258,7 @@ class LaterLinkTests(StrangerCase, PictureCase):
         self.put('hub/server.py', '', self.home)
         self.put('docs/design/Mine.md', '# Mine\n', self.home / 'other')
         self.settings.write(phone_access=True)
-        for place, names in ((self.home / 'tool', {'taste': {'tool': '../tool/taste.py'}}), (self.home / 'hub', {'asset_hub': {'server': '../hub/server.py'}}),
+        for place, names in ((self.home / 'tool', {'taste': {'tool': '../tool/taste.py'}}), (self.home / 'hub', {'plugins': {'asset-hub': {'server': '../hub/server.py'}}}),
                              (self.home / 'other', {'root': '../other'}), (self.folder, {})):
             with self.subTest(place.name), serving(MapServer(0, self.settings)) as running:
                 self.names(**names)
@@ -281,7 +282,7 @@ class LaterLinkTests(StrangerCase, PictureCase):
         self.settings.write(phone_access=True)
         paths = ('/api/projects', '/api/setup', '/api/snapshot', '/api/taste', '/api/reviews', '/api/tool?id=asset-hub', '/api/doc?path=docs/design/Secret.md')
         for root in ('../shared', '../shared/game'):
-            for names in ({}, {'asset_hub': {'server': 'hub/server.py'}}, {'asset_hub': {'config': 'hub_config.json'}}, {'taste': {'tool': 'tool/taste.py'}}, {'docs': 'docs', 'engine_dir': 'hub'}):
+            for names in ({}, {'plugins': {'asset-hub': {'server': 'hub/server.py'}}}, {'plugins': {'asset-hub': {'config': 'hub_config.json'}}}, {'taste': {'tool': 'tool/taste.py'}}, {'docs': 'docs', 'engine_dir': 'hub'}):
                 self.names(root=root, **names)
                 for allowed in ([], [str(self.home / root.removeprefix('../'))]):  # A stranger's project, and one whose root was allowed once.
                     self.settings.replace(self.settings.record(self.folder), {'folder': str(self.folder), 'names': dict.fromkeys(allowed)})
@@ -395,7 +396,7 @@ class SetupTrustTests(SetupCase):
         self.settings.add(self.folder)
         self.settings.record(self.folder).unlink()
         with serving(MapServer(0, self.settings)) as running, patch.object(kit.Setup, 'run_kit', side_effect=AssertionError('nothing runs')):
-            for change in ({'do': 'plan'}, {'do': 'apply', 'id': '0' * 64}, {'do': 'undo'}, {'do': 'plan', 'tool': 'art'}, {'do': 'undo', 'tool': 'art'}, {'do': 'update', 'tool': 'assets'}):
+            for change in ({'do': 'plan'}, {'do': 'apply', 'id': '0' * 64}, {'do': 'undo'}, {'do': 'plan', 'tool': 'art'}, {'do': 'undo', 'tool': 'art'}, {'do': 'update', 'tool': 'asset-hub'}):
                 self.assertEqual(self.ask(running, 502, **change), msg('setup.not_trusted'))
             self.assertEqual(self.ask(running, do='check')['kit']['latest'], '1.1.0')
 
@@ -409,7 +410,7 @@ class SetupTrustTests(SetupCase):
     def test_the_button_allows_what_setup_wrote_and_never_a_program(self):
         """The asset hub was turned off, another program took its place, and Undo names it again."""
         place = self.root / '.hub/vendor/GameAssetHub'
-        named = {'asset_hub': {'server': '.hub/vendor/GameAssetHub/server.py', 'config': 'hub_config.json'}}
+        named = {'plugins': {'asset-hub': {'server': '.hub/vendor/GameAssetHub/server.py', 'config': 'hub_config.json'}}}
 
         def run_kit(setup, script, project, *options):
             self.put('.hub/values.json', {'GAME_TITLE': options[-1]})
@@ -428,8 +429,8 @@ class SetupTrustTests(SetupCase):
             self.put('CHANGELOG.md', '## [1.0.0]\n', place)
             trust = self.ask(running, do='undo')['trust']
             self.assertEqual((trust['settled'], str(place / 'server.py') in trust['names']), (False, True))
-            with patch.object(server.subprocess, 'Popen', side_effect=AssertionError('nothing starts')), patch.object(server, 'ASSET_PORTS', []):
-                self.assertNotEqual(self.request(running, 'POST', '/api/asset-hub/start', {})[0], 200)
+            with patch.object(programs.subprocess, 'Popen', side_effect=AssertionError('nothing starts')), asset_hub_at():
+                self.assertNotEqual(self.request(running, 'POST', '/api/plugins/asset-hub/start', {})[0], 200)
 
     def test_the_kit_is_told_which_asset_hub_the_project_uses(self):
         """The one in the owner's folder unless the project names another: only that one is connected to the AI tool."""
@@ -440,7 +441,7 @@ class SetupTrustTests(SetupCase):
         self.put('hub_config.json', {})
         for named, wanted in cases:
             with self.subTest(named):
-                project = self.config(**({'asset_hub': named} if named else {}))
+                project = self.config(**({'plugins': {'asset-hub': named}} if named else {}))
                 with patch.object(kit.Setup, 'run_kit') as asked:
                     kit.Setup(self.state).run_setup(project, '--plan')
                 given = [Path(option.partition('=')[2]) for option in asked.call_args[0] if str(option).startswith('--asset-hub-dir=')]
@@ -449,15 +450,15 @@ class SetupTrustTests(SetupCase):
     def test_the_owners_own_asset_hub_needs_no_question(self):
         self.put('hub_config.json', {})
         mine = self.put('tools/GameAssetHub/server.py', '', self.state)
-        self.config(asset_hub={'config': 'hub_config.json'})
-        self.assertNotIn('server', self.settings.load(self.folder).asset_hub)
+        self.config(plugins={'asset-hub': {'config': 'hub_config.json'}})
+        self.assertNotIn('server', self.settings.load(self.folder).plugins['asset-hub'])
         self.installed(kit='1.1.0', off=['asset-hub'], folders={})
-        self.assertNotIn('server', self.settings.load(self.folder).asset_hub)
+        self.assertNotIn('server', self.settings.load(self.folder).plugins['asset-hub'])
         self.installed(kit='1.1.0', off=[], folders={})
         project = self.settings.load(self.folder)
-        self.assertEqual((project.asset_hub['server'], project.unchanged(mine), project.settled), (str(mine), True, True))
+        self.assertEqual((project.plugins['asset-hub']['server'], project.unchanged(mine), project.settled), (str(mine), True, True))
         self.settings.record(self.folder).unlink()
-        self.assertIsNone(self.settings.load(self.folder).asset_hub)
+        self.assertEqual(self.settings.load(self.folder).plugins, {})
 
     def test_an_undo_found_in_the_project_is_not_offered(self):
         victim = self.put('keep.txt', 'mine')

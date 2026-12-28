@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import replace
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from hashlib import sha256
@@ -20,10 +21,13 @@ from urllib.parse import urlencode
 sys.dont_write_bytecode = True
 import hub_i18n
 from hub_i18n import LOCALES, msg, say
+import kit
 import phone
 import server
 from project import ConfigError, Settings, load_project, project_key
 from server import MapServer, resolve_doc
+import plugins
+import programs
 from snapshot import build_window, checklist, read_code, read_units, snapshot
 
 
@@ -40,6 +44,15 @@ def serving(running):
         finally:
             running.shutdown()
             worker.join()
+
+
+def asset_hub():
+    return plugins.PLUGINS['asset-hub']
+
+
+def asset_hub_at(*ports):
+    """Look for the asset hub at these ports alone, or at one where nothing is."""
+    return patch.dict(plugins.PLUGINS, {'asset-hub': replace(asset_hub(), ports=ports or (1,))})
 
 
 class ProjectCase(unittest.TestCase):
@@ -73,12 +86,12 @@ class ProjectCase(unittest.TestCase):
         return snapshot(load_project(self.folder))
 
     @contextmanager
-    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None, queue=None, inbox=None, version=None):
+    def hub(self, *names, ancestors=f'http://{page}', phone=None, notifications=None, queue=None, version='1.6.0'):
         """An asset hub that tells its project by these paths, the way GameAssetHub joins them, `phone` as its phone access,
-        `notifications` as the devices it notifies and `queue` as its waiting reviews (`inbox` in an older one)."""
+        `notifications` as the devices it notifies and `queue` as its waiting reviews."""
         project = {'project': sha256('\0'.join(map(os.path.normcase, names)).encode()).hexdigest()} if names else {}
         answers = {'/api/config': {'title': 'GameAssetHub', 'markup_prefix': '', **project}, '/api/phone': phone, '/api/notifications': notifications,
-                   '/api/review-queue': queue, '/api/review-inbox': inbox, '/api/update': version and {'version': version}}
+                   '/api/review-queue': queue, '/api/update': version and {'version': version}}
 
         class Hub(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -93,7 +106,7 @@ class ProjectCase(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
-        with serving(ThreadingHTTPServer(('127.0.0.1', 0), Hub)) as running, patch.object(server, 'ASSET_PORTS', [running.server_port]):
+        with serving(ThreadingHTTPServer(('127.0.0.1', 0), Hub)) as running, asset_hub_at(running.server_port):
             yield f'http://127.0.0.1:{running.server_port}'
 
 
@@ -126,7 +139,7 @@ class ConfigTests(ProjectCase):
                               tools=[{'name': '번역표', 'url': 'http://127.0.0.1:5000/table'}])
         data = snapshot(project)
         self.assertEqual((data['project'], data['engine']), ('밤하늘', 'unreal'))
-        self.assertEqual(data['tools'], [{'id': 'tool-0', 'name': '번역표'}])
+        self.assertEqual(data['tools'], [{'id': 'tool-0', 'name': '번역표', 'program': 'tool-0'}])
         self.assertEqual([doc['path'] for doc in data['design_plan']['design'] + data['design_plan']['plans']],
                          ['notes/ideas/Loop.md', 'notes/todo/P1_Scan.md'])
         self.assertEqual(data['design_plan']['status']['human']['count'], 1)
@@ -144,12 +157,25 @@ class ConfigTests(ProjectCase):
         for values, word in (({'desing': 'DOCS'}, 'desing'), ({'plans': '../other'}, 'plans'), ({'plans': (self.folder.parent / 'other').as_posix()}, 'plans'),
                              ({'code': 'Source'}, 'code'), ({'engine': 'cry'}, 'engine'), ({'engine_dir': 'nowhere'}, 'engine_dir'),
                              ({'tools': [{'name': 'x', 'url': 'https://example.com'}]}, 'tools'),
-                             ({'asset_hub': {'url': 'http://192.168.0.2:8765'}}, 'asset_hub'), ({'asset_hub': {'exe': 'x'}}, 'asset_hub')):
+                             ({'plugins': {'asset-hub': {'url': 'http://192.168.0.2:8765'}}}, 'asset-hub'), ({'plugins': {'asset-hub': {'exe': 'x'}}}, 'asset-hub'),
+                             ({'plugins': {'sound-hub': {}}}, 'asset-hub'), ({'plugins': ['asset-hub']}, 'asset-hub')):
             with self.subTest(values=values), self.assertRaisesRegex(ConfigError, word):
                 self.config(**values)
         self.put('gamedevhub.json', '{"name": ')
         with self.assertRaisesRegex(ConfigError, 'JSON'):
             load_project(self.folder)
+
+    def test_the_old_name_of_the_asset_hub_is_answered_with_the_line_to_write(self):
+        self.put('hub_config.json', {})
+        old = {'server': 'hub/server.py'}
+        for given, new in (({'asset_hub': old}, {'asset-hub': old}), ({'asset_hub': False}, {'asset-hub': False}), ({'asset_hub': {'url': 5}, 'plugins': {'asset-hub': old}}, {'asset-hub': old})):
+            with self.subTest(given):
+                project = self.config(name='Observatory', **given)
+                self.assertEqual((project.name, [*project.plugins], project.settled), ('Observatory', [*given.get('plugins', {})], True))
+                said = snapshot(project)['moved']['params']
+                self.assertEqual((json.loads('{%s}' % said['old']), json.loads('{%s}' % said['new'])), ({'asset_hub': given['asset_hub']}, {'plugins': new}))
+                moved = self.config(name='Observatory', plugins=new)
+                self.assertEqual((moved.moved, [*moved.plugins]), (None, ['asset-hub'] if new['asset-hub'] else []))
 
     def test_the_project_list_keeps_one_entry_per_folder(self):
         settings = Settings(self.home / 'state')
@@ -476,7 +502,7 @@ class ServerTests(ServerCase):
             MapServer(first.server_port, self.settings)
 
     def test_opening_twice_reuses_the_server_and_an_older_copy_is_replaced(self):
-        with serving(MapServer(0, self.settings)) as running, patch.object(server.subprocess, 'Popen') as launch:
+        with serving(MapServer(0, self.settings)) as running, patch.object(programs.subprocess, 'Popen') as launch:
             address = f'http://127.0.0.1:{running.server_port}'
             self.assertEqual(server.ensure_server(running.server_port), address)
             launch.assert_not_called()
@@ -594,83 +620,125 @@ class ToolTests(ProjectCase):
     def test_only_the_hub_of_this_project_is_shown_and_only_when_it_allows_it(self):
         config = self.put('hub_config.json', {})
         project = self.trusted()
-        self.assertEqual([(tool['id'], tool['name'], tool['hub'], tool['of'], tool['own']) for tool in snapshot(project)['tools']],
-                         [('questions', msg('inbox_questions'), 'asset-hub', 'questions', True), ('asset-hub', msg('asset_hub'), 'asset-hub', None, False)])
+        self.assertEqual([(tool['id'], tool['name'], tool['program'], tool.get('of'), tool.get('own'), tool.get('plugin')) for tool in snapshot(project)['tools']],
+                         [('questions', msg('inbox_questions'), 'asset-hub', 'questions', True, None), ('asset-hub', asset_hub().name, 'asset-hub', None, None, True)])
         with self.hub(config) as url:
-            self.assertEqual(server.asset_hub_state(project, self.page)['running'], {'url': url + '/', 'page': url + '/', 'embeddable': True})
+            self.assertEqual(asset_hub().state(project, self.page)['running'], {'url': url + '/', 'page': url + '/', 'embeddable': True})
         with self.hub(config, ancestors="'none'"):
-            self.assertFalse(server.asset_hub_state(project, self.page)['running']['embeddable'])
+            self.assertFalse(asset_hub().state(project, self.page)['running']['embeddable'])
         # Another project's hub, and an older one that does not say whose it is, are never guessed from a title.
         for other, with_program in (([self.home / 'other/hub_config.json'], False), ([], True)):
             with self.hub(*other) as url:
-                self.assertIsNone(server.running_asset_hub(project))
+                self.assertIsNone(asset_hub().running(project))
                 # A written address is the person's own choice of hub. With a program to start, it only says where that one runs.
-                self.assertEqual(server.running_asset_hub(self.config(asset_hub={'url': url})), url)
-                found = server.running_asset_hub(self.config(asset_hub={'url': url, 'server': 'hub/server.py'}))
+                self.assertEqual(asset_hub().running(self.config(plugins={'asset-hub': {'url': url}})), url)
+                found = asset_hub().running(self.config(plugins={'asset-hub': {'url': url, 'server': 'hub/server.py'}}))
                 self.assertEqual(found, url if with_program else None)
 
     def test_the_dashboard_says_whether_the_hub_notifies_and_where_that_is_set(self):
         config = self.put('hub_config.json', {})
         project = self.trusted()
         phone_on = {'state': 'on', 'address': 'https://pc.example.ts.net', 'approved': 'https://pc.example.ts.net'}
-        # A device whose address was turned off is not told, so it does not count. Without a key none is. An older hub answers 404.
+        # A device whose address was turned off is not told, so it does not count. Without a key none is. A hub without notifications answers 404.
         devices = [{'paused': False}, {'paused': True}, {'paused': False}]
         ready = {'available': True, 'key': 'public', 'devices': devices}
         for state, count in ((ready, 2), ({**ready, 'devices': []}, 0), ({**ready, 'key': None}, 0), ({**ready, 'available': False, 'key': None}, 0), (None, None)):
             with self.subTest(state), self.hub(config, phone=phone_on, notifications=state) as url:
-                for state, place in ((server.asset_hub_state(project, self.page), url), (server.asset_hub_from_afar(url), 'https://pc.example.ts.net')):
+                for state, place in ((asset_hub().state(project, self.page), url), (asset_hub().from_afar(project, 4174), 'https://pc.example.ts.net')):
                     self.assertEqual(state['notifications'], None if count is None else {'devices': count, 'address': place + '/assethub/#notifications'})
         with self.hub(config, phone={'state': 'ready'}, notifications=ready) as url:
-            self.assertIsNone(server.asset_hub_from_afar(url)['notifications'])
-        self.assertIsNone(server.asset_hub_state(project, self.page)['notifications'])
+            self.assertIsNone(asset_hub().from_afar(project, 4174)['notifications'])
+        self.assertIsNone(asset_hub().state(project, self.page)['notifications'])
 
     def test_a_hub_without_a_settings_file_is_known_by_its_folder(self):
-        project = self.config(asset_hub={'server': 'hub/server.py'})
+        project = self.config(plugins={'asset-hub': {'server': 'hub/server.py'}})
         with self.hub(self.folder) as url:
-            self.assertEqual(server.running_asset_hub(project), url)
+            self.assertEqual(asset_hub().running(project), url)
         with self.hub(self.home):
-            self.assertIsNone(server.running_asset_hub(project))
+            self.assertIsNone(asset_hub().running(project))
 
     def test_a_settings_file_outside_the_project_is_told_apart_by_the_folder(self):
         beside = self.put('hub/hub_config.json', {}, self.home)
         script = self.put('hub/server.py', '', self.home)
         shared = self.put('shared/hub.json', {}, self.home)
         for settings, config in (({'server': str(script)}, beside), ({'server': str(script), 'config': '../shared/hub.json'}, shared)):
-            project = self.config(asset_hub=settings)
+            project = self.config(plugins={'asset-hub': settings})
             with self.subTest(config=config.name):
                 with self.hub(config, self.folder) as url:
-                    self.assertEqual(server.running_asset_hub(project), url)
+                    self.assertEqual(asset_hub().running(project), url)
                 # The same file shown for its own folder, or for another game.
                 for names in ([config], [config, self.home / 'other']):
                     with self.hub(*names):
-                        self.assertIsNone(server.running_asset_hub(project))
+                        self.assertIsNone(asset_hub().running(project))
 
     def test_the_hub_is_started_with_the_projects_files_and_this_dashboards_address(self):
         config = self.put('art/hub.json', {'title': 'Observatory'})
         settings = {'server': 'tools/hub/server.py', 'config': 'art/hub.json'}
-        for source, origin in (("add('--embed-origin')\n", ['--embed-origin', f'http://{self.page}']), ('old hub\n', [])):
-            script = self.put('tools/hub/server.py', source)
-            project = self.config(asset_hub=settings)
-            with patch.object(server.subprocess, 'Popen') as launch, patch.object(server, 'running_asset_hub', side_effect=[None, 'http://127.0.0.1:8766']):
-                self.assertEqual(server.start_asset_hub(project, self.page), 'http://127.0.0.1:8766')
-            self.assertEqual(launch.call_args.args[0][1:], [str(script), '--repo-root', str(self.folder), '--config', str(config), *origin, '--no-browser'])
-            self.assertEqual(launch.call_args.kwargs['cwd'], self.folder)
+        script = self.put('tools/hub/server.py', '')
+        project = self.config(plugins={'asset-hub': settings})
+        with patch.object(programs.subprocess, 'Popen') as launch, patch.object(plugins.Plugin, 'running', side_effect=[None, 'http://127.0.0.1:8766']):
+            self.assertEqual(asset_hub().start(project, self.page), 'http://127.0.0.1:8766')
+        self.assertEqual(launch.call_args.args[0][1:], [str(script), '--repo-root', str(self.folder), '--config', str(config), '--embed-origin', f'http://{self.page}', '--no-browser'])
+        self.assertEqual(launch.call_args.kwargs['cwd'], self.folder)
         # Without a known program the page shows what to run, and that hub has to be found too.
-        with patch.object(server, 'running_asset_hub', return_value=None):
-            state = server.asset_hub_state(self.config(asset_hub={'config': 'art/hub.json'}), self.page)
+        with patch.object(plugins.Plugin, 'running', return_value=None):
+            state = asset_hub().state(self.config(plugins={'asset-hub': {'config': 'art/hub.json'}}), self.page)
         self.assertEqual(state['can_start'], False)
         self.assertIn(server.subprocess.list2cmdline(['server.py', '--repo-root', str(self.folder), '--config', str(config)]), state['command'])
 
     def test_a_hub_that_stops_at_once_is_reported(self):
         self.put('hub.py', 'raise SystemExit(1)\n')
-        project = self.config(asset_hub={'server': 'hub.py'})
-        with patch.object(server, 'running_asset_hub', return_value=None), self.assertRaises(RuntimeError):
-            server.start_asset_hub(project, self.page)
+        project = self.config(plugins={'asset-hub': {'server': 'hub.py'}})
+        with patch.object(plugins.Plugin, 'running', return_value=None), self.assertRaises(RuntimeError):
+            asset_hub().start(project, self.page)
+
+    def test_a_hub_that_is_too_old_is_named_and_not_shown(self):
+        config = self.put('hub_config.json', {})
+        project = self.trusted()
+        for version, too_old in (('1.6.0', False), ('1.10.0', False), ('1.5.9', True), (None, True)):
+            with self.subTest(version=version), self.hub(config, version=version):
+                state = asset_hub().state(project, self.page)
+                self.assertEqual((state['version'], state['too_old'], state['oldest']), (version, too_old, '1.6.0'))
 
     def test_an_extra_tool_reports_whether_it_answers(self):
         with self.hub(ancestors='http://127.0.0.1:*') as url:
-            self.assertEqual(server.local_page(url, f'http://{self.page}'), {'url': url, 'page': url, 'embeddable': True})
-        self.assertIsNone(server.local_page(url, f'http://{self.page}'))
+            self.assertEqual(programs.local_page(url, f'http://{self.page}'), {'url': url, 'page': url, 'embeddable': True})
+        self.assertIsNone(programs.local_page(url, f'http://{self.page}'))
+
+
+SOUND_HUB = '''
+from plugins import Plugin
+words = dict.fromkeys(('ko', 'en', 'ja', 'zh'), 'Sounds')
+PLUGIN = Plugin(id='sound-hub', name=words, about=words, icon='M4 12h16', repository='https://example.com/SoundHub.git', oldest='1.0.0', ports=range(8780, 8782), inbox=True)
+'''
+
+
+class PluginTests(ServerCase):
+    def test_a_second_hub_is_one_folder_and_one_entry_in_the_settings(self):
+        self.put('sound_hub/__init__.py', SOUND_HUB, self.home / 'plugins')
+        found = plugins.load(self.home / 'plugins')
+        horn = dict(asset_id='horn', name='Horn', inbox_state='waiting', request_files=[])
+        with patch.dict(plugins.PLUGINS, found), patch.dict(kit.SOURCES, {'sound-hub': found['sound-hub'].repository}), self.hub(queue={'items': [horn]}, version='1.2.0') as url:
+            project = self.config(plugins={'sound-hub': {'url': url}})
+            self.settings.add(self.folder)
+            self.assertEqual([(tool['id'], tool['plugin'], tool['inbox']) for tool in snapshot(project)['tools']], [('sound-hub', True, True)])
+            with serving(MapServer(0, self.settings)) as running:
+                ask = lambda route, **body: self.request(running, 'POST', f'{route}?project={project.key}', body)
+                [section] = ask('/api/look', at='reviews')[1]['inboxes']
+                self.assertEqual((section['id'], section['running'], [card['id'] for card in section['items']]), ('sound-hub', True, ['horn']))
+                state = ask('/api/plugins/sound-hub/start')[1]
+                self.assertEqual((state['running']['url'], state['too_old']), (url + '/', False))
+                self.assertEqual(ask('/api/plugins/asset-hub/start')[0], 404)  # This project does not name it.
+                running.plugin_versions[project.key] = {'sound-hub': '1.2.0'}
+                listed = {plugin['id']: (plugin['version'], plugin['state']) for plugin in self.request(running, 'GET', f'/api/setup?project={project.key}')[1]['plugins']}
+                self.assertEqual(listed, {'asset-hub': (None, 'none'), 'sound-hub': ('1.2.0', 'unknown')})
+
+    def test_nothing_outside_a_plugins_folder_names_it(self):
+        here = Path(server.__file__).parent
+        files = [path for path in (*here.glob('*.py'), here / 'plugins/__init__.py', *server.STATIC.rglob('*')) if path.suffix in ('.py', '.js', '.json', '.html', '.css') and not path.name.startswith('test_')]
+        for plugin in plugins.PLUGINS.values():
+            names = re.compile('|'.join(map(re.escape, filter(None, (plugin.id, plugin.old_key, plugin.kit_folder, plugin.page.strip('/'), plugin.settings_file, *plugin.name.values())))), re.I)
+            self.assertEqual({path.name: found[0] for path in files if (found := names.search(path.read_text(encoding='utf-8')))}, {}, plugin.id)
 
 
 class ThemeTests(unittest.TestCase):
@@ -691,7 +759,7 @@ class LanguageTests(ServerCase):
     HERE = Path(server.__file__).parent
 
     def sources(self):
-        return [path for path in (*self.HERE.glob('*.py'), *server.STATIC.glob('*.js'), *server.STATIC.glob('*.html'), *server.STATIC.glob('*.css'), *server.STATIC.glob('*.webmanifest'))
+        return [path for path in (*self.HERE.glob('*.py'), self.HERE / 'plugins/__init__.py', *server.STATIC.glob('*.js'), *server.STATIC.glob('*.html'), *server.STATIC.glob('*.css'), *server.STATIC.glob('*.webmanifest'))
                 if not path.name.startswith('test_')]
 
     def test_every_message_is_in_every_language_with_the_same_places(self):

@@ -1,23 +1,30 @@
 # Changelog
 
-## [1.3.0] - 2026-12-28
+## [2.0.0] - 2026-12-28
 
-- **Questions in words on Today.** An AI can now ask you something in words, and **Choose now** shows it beside the picture reviews: its subject, its title and how many options it has. Questions asked together are one card that says how many are left. Press a card to answer it in GameAssetHub. Needs GameAssetHub 1.5 or later; an older one shows its picture reviews as before.
-- A card says **Draft saved** while an answer you began waits there, and **Withdrawn by the AI** when the AI took a question back that you had begun to answer.
-- **An answer that was not sent no longer disappears.** One line under the cards says how many there are, and its link opens the place where you choose where to send them. An answer that waits for the rest of its group is not counted.
-- The number on **Today** and in the browser's title is now the number of cards under **Choose now**. Questions written in your documents keep their own tile and are no longer added to it.
-- **The dashboard updates itself.** While **Automatic updates** is on, it asks GitHub once a day whether there is a newer GameDevHub, takes it as the **Update** button does, and starts again at the same address. It never changes project files. It is on unless you switch it off on the **Setup** page.
-- The running version stands at the foot of the side bar, on a phone under **More**, with a mark while a newer one is out.
+**When you update:**
 
-**When you update:** to be asked in words, update GameAssetHub too and then start your AI sessions again. A session that was open before runs the old tools.
+- **Change one line** in the project's `gamedevhub.json`: `"asset_hub": {...}` is now `"plugins": {"asset-hub": {...}}`. Until then the asset hub stays off and **Today** shows the exact line to write. Updating the project files on the **Setup** page changes it for you.
+- Update GameAssetHub to 1.6 or later, then start your AI sessions again. A session that was open before runs the old tools and cannot ask questions. The dashboard names an older GameAssetHub and leads to its update.
+- Open the **Setup** page once for each project that names a taste tool, an asset hub or another tool, and say that you trust it. Until then those pages are missing.
 
-## [1.2.0] - 2026-12-27
+### Plugins and questions
+
+- **Other hubs are plugins now.** GameAssetHub is the first one. Plugins have their own group in the menu, their own section on **Today**, and a tile on the **Setup** page with version, updates and a button that connects them. Without a plugin there is no group. The link that opened the asset hub from **Today** is gone. [How to make a hub a plugin](docs/plugins.md).
+- **An AI can ask you a question in words**, and you answer it here. Questions have their own section on **Today** and their own page in the menu, apart from the pictures, models and sounds that wait in GameAssetHub.
+- **Save, change, send.** Save an answer and send it later, save several and send them all at once, or save and send one right away. A saved answer can be changed until you send it, and what you sent can be looked up.
+- Questions asked together are one card that says how many are left. A card says **Draft saved** while an answer you began waits, and **Withdrawn by the AI** when the AI took a question back that you had begun to answer.
+- A line under the cards says how many answers were saved and not sent, and opens them.
+- The number on **Today** and in the browser's title is the number of cards under **Choose now**. Questions written in your documents keep their own tile.
+- On a phone the questions open inside the dashboard. There is no notification for a question.
+
+### The dashboard
 
 Not released on its own: it comes with 1.3.0.
 
 The pages show less at once: a picture or shape first, a number second, a sentence last. Everything else opens with one press.
 
-- **Today** replaces the overview. It shows the reviews that wait in [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) as picture and sound cards that open there, three counts (questions for you, things to play or look at, work under way) and the way to release with the current stretch marked.
+- **Today** replaces the overview. It shows what waits for you as cards, three counts (questions in your documents, things to play or look at, work under way) and the way to release with the current stretch marked.
 - Plans and design documents are cards with their first picture, or a coloured tile for their subject, and a ring for the checklist. What is under way comes first; finished and shelved plans are folded. The table is the second view. The board view is gone.
 - An open document starts with its picture and a summary. Long sections and big tables are folded, and pictures a document shows or links appear in place.
 - **Work** (before: Work units) shows the four steps with counts and the work in the chosen step, named by what its plan says.
@@ -27,15 +34,16 @@ The pages show less at once: a picture or shape first, a number second, a senten
 - The details panel stays closed until you press something. The **?** button explains the page you are on.
 - A page with many pictures no longer loses some of them while the PC is busy.
 - New **Setup** page: set up a project for AI agents and keep it up to date. It installs the roles, rules, workflow, document templates and tools of [GameDevKit](https://github.com/SoftHamzzi/GameDevKit) 1.1, shows what would change before it writes, leaves the files you changed alone, asks when both sides changed one, and can take the last change back. Projects set up with GameDevKit 1.0.0 are recognised.
-- The same page shows whether a newer GameDevHub or GameAssetHub is out and updates them with one button. It asks GitHub when you open it on this computer or press a button on it. This needs Git.
+- The same page shows whether a newer GameDevHub or plugin is out and updates it with one button. It asks GitHub when you open it on this computer or press a button on it. This needs Git.
 - Setup can also add [ArtHarness](https://github.com/SoftHamzzi/ArtHarness), an optional skill that helps your AI learn your taste in art. It is a trial, whether it helps has not been measured, and it has its own licence, AGPL-3.0-only.
 - **Trust:** a project is only shown until you say on the Setup page of this computer, or with `--trust`, that you trust it. Before that nothing its settings name is started, opened or asked, and nothing is written. The question also lists the names, paths and commands the project brings for your AI tool. A program or value that changed asks again, also after **Undo**, and a program's folder that has a link in it, or that is reached through one, is refused.
 - Only the GameAssetHub in your own folder is connected to your AI tool. If the project's settings name another one, GameDevHub still opens it, and Setup says that it is not connected and how to use your own copy. A connection to another one that is already there is left alone and named. **Undo** does not bring one back, and says so.
 - A picture or sound that has become a link since it was found, or whose folder has, is not opened. A `root` that leads through a link is refused before anything else in the settings is read.
-- **After this update:** open the Setup page once for each project that names a taste tool, an asset hub or another tool, and answer that question. Until then those pages are missing.
 - A release is downloaded into a folder of its own, at exactly the commit its tag names, and checked there before it takes the old one's place.
 - GameAssetHub is kept in your own folder, one copy for all your projects, and no longer inside the project.
 - A phone or tablet sees what the PC saw last. Opening a page there no longer starts a program or makes the PC ask anything of the tools or of Tailscale: the PC asks by itself while phone access is on, and without an answer for five minutes the phone is shut out.
+- **The dashboard updates itself.** While **Automatic updates** is on, it asks GitHub once a day whether there is a newer GameDevHub, takes it as the **Update** button does, and starts again at the same address. It never changes project files. It is on unless you switch it off on the **Setup** page.
+- The running version stands at the foot of the side bar, on a phone under **More**, with a mark while a newer one is out.
 
 ## [1.1.0] - 2026-12-24
 

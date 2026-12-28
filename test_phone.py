@@ -24,7 +24,7 @@ from hub_i18n import msg
 import phone
 import server
 from server import MapServer
-from test_dashboard import ServerCase, serving
+from test_dashboard import ServerCase, asset_hub, asset_hub_at, serving
 
 NAME = 'my-pc.example.ts.net'
 AFAR = {'Host': NAME, 'X-Forwarded-For': '100.64.1.2', 'X-Forwarded-Proto': 'https'}
@@ -179,7 +179,7 @@ class PhonePageTests(PhoneCase):
             running.door.ask()
             self.assertEqual(self.request(running, 'GET', '/api/phone', **AFAR), (200, {'this_pc': False}))
             self.assertFalse(self.request(running, 'GET', '/api/projects', **AFAR, Origin=f'https://{NAME}')[1]['this_pc'])
-            for route, body in (('projects/add', {'path': str(self.home)}), ('projects/remove', {'key': 'x'}), ('phone', {'on': False}), ('asset-hub/start', {}),
+            for route, body in (('projects/add', {'path': str(self.home)}), ('projects/remove', {'key': 'x'}), ('phone', {'on': False}), ('plugins/asset-hub/start', {}),
                                 ('open-file', {'path': 'DOCS/STATUS.md'}), ('taste', {'change': {'paused': True}}), ('look', {'at': 'taste'}),
                                 ('setup', {'change': {'do': 'trust', 'seen': []}}), ('quit', {})):
                 self.assertEqual(self.request(running, 'POST', f'/api/{route}', body, **AFAR), (403, {'error': msg('only_on_the_pc')}), route)
@@ -274,14 +274,18 @@ class PhonePageTests(PhoneCase):
                 running.door.ask()
                 running.look_for_others()
                 self.assertEqual(self.request(running, 'GET', route, **{**AFAR, 'Host': f'{NAME}:8444'}),
-                                 (200, {'this_pc': False, 'running': True, 'address': address, 'frames': False, 'notifications': None}))
-        self.assertEqual(server.asset_hub_from_afar(None), {'this_pc': False, 'running': False, 'address': None, 'frames': False, 'notifications': None})
+                                 (200, {'this_pc': False, 'running': True, 'version': '1.6.0', 'too_old': False, 'oldest': '1.6.0', 'address': address, 'frames': False, 'notifications': None}))
+        with asset_hub_at():
+            self.assertEqual(asset_hub().from_afar(self.trusted(), 4174),
+                             {'this_pc': False, 'running': False, 'version': None, 'too_old': False, 'oldest': '1.6.0', 'address': None, 'frames': False, 'notifications': None})
 
     def test_questions_open_in_the_dashboard_on_a_phone_when_the_asset_hub_allows_it(self):
-        access = {'state': 'on', 'address': f'https://{NAME}:8443'}
+        config, access = self.put('hub_config.json', {}), {'state': 'on', 'address': f'https://{NAME}:8443'}
+        project = self.trusted()
         for version, ancestors, frames in (('1.6.0', 'http://127.0.0.1:4174', True), ('1.5.0', 'http://127.0.0.1:4174', False), ('1.6.0', "'none'", False), (None, 'http://127.0.0.1:4174', False)):
-            with self.subTest(version=version, ancestors=ancestors), self.hub(phone=access, version=version, ancestors=ancestors) as url:
-                self.assertIs(server.asset_hub_from_afar(url, 4174)['frames'], frames)
+            with self.subTest(version=version, ancestors=ancestors), self.hub(config, phone=access, version=version, ancestors=ancestors):
+                found = asset_hub().from_afar(project, 4174)
+                self.assertEqual((found['frames'], found['too_old'], bool(found['address'])), (frames, version != '1.6.0', version == '1.6.0'))
         self.settings.write(phone_access=True)
         with serving(MapServer(0, self.settings)) as running:
             self.tailscale.write(serve=proxied((443, f'http://127.0.0.1:{running.server_port}')))
@@ -698,7 +702,7 @@ class TouchTests(PhoneCase):
         address = f'https://{NAME}:8443'
         devices = {'available': True, 'key': 'public', 'devices': [{'paused': False}, {'paused': False}]}
         with self.hub(config, phone={'state': 'on', 'address': address, 'approved': address}, notifications=devices) as hub:
-            for name, words, there in (('phone', '리뷰 알림: 기기 2대에서 켜짐', address), ('pc', '리뷰 알림: 기기 2대에서 켜짐', hub), ('off', '리뷰 알림: 꺼짐', hub)):
+            for name, words, there in (('phone', '에셋 허브 알림: 기기 2대에서 켜짐', address), ('pc', '에셋 허브 알림: 기기 2대에서 켜짐', hub), ('off', '에셋 허브 알림: 꺼짐', hub)):
                 if name == 'off':
                     devices['devices'].clear()
                 place = there + '/assethub/#notifications'

@@ -37,7 +37,10 @@ def say(value, language=None):
     """A message in this computer's language. Text from outside is shown as it came."""
     if isinstance(value, str):
         return value
-    return re.sub(r'\{(\w+)\}', lambda found: str(value['params'][found[1]]), table(language or system_language())[value['id']])
+    language = language or system_language()
+    if 'id' not in value:  # A plugin brings its own words, in every language.
+        return value[language]
+    return re.sub(r'\{(\w+)\}', lambda found: say(param, language) if isinstance(param := value['params'][found[1]], dict) else str(param), table(language)[value['id']])
 
 
 class Told(Exception):

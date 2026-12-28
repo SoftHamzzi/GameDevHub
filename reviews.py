@@ -1,15 +1,10 @@
 """What waits in a hub for the person, as cards for the first page (stdlib only)."""
 
-from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import sha256
-import json
-from typing import Callable
-from urllib.error import HTTPError
 from urllib.parse import quote
 import wave
 
-from hub_i18n import msg
 import trust
 
 PICTURES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
@@ -17,37 +12,6 @@ SOUNDS = {'.wav', '.mp3', '.ogg', '.flac', '.m4a'}
 MODELS = {'model', 'effect', 'blend'}
 ON_A_CARD = 4
 BARS = 40
-
-
-@dataclass(frozen=True)
-class Inbox:
-    """One kind of thing that waits for the person. It has a section on the first page and a view of its own."""
-    id: str
-    name: dict
-    icon: str
-    hub: str  # The program that holds it, by the name its state is asked for with. Several inboxes can share one.
-    takes: Callable  # Which entries of that program's list are its own.
-    of: str | None = None  # The part of the program's page that shows only these.
-    own: bool = False  # The dashboard's own, so another device answers them in here as well.
-
-
-# Another hub is one more entry here, with the way to find it in HUBS of server.py.
-INBOXES = (Inbox('questions', msg('inbox_questions'), 'help', 'asset-hub', lambda item: bool(item.get('question')), of='questions', own=True),
-           Inbox('asset-hub', msg('asset_hub'), 'palette', 'asset-hub', lambda item: not item.get('question')))
-
-
-def listed(url, fetch):
-    """The hub's own list, newest first: what waits, and what was answered but never delivered.
-    An older hub does not know its parts, and one older still has the same list under its first name."""
-    for path in ('/api/review-queue?of=all', '/api/review-inbox'):
-        try:
-            with fetch(url + path, timeout=10) as response:
-                items = json.loads(response.read())['items']
-            return [item for item in items if isinstance(item.get('asset_id'), str)]
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-    return []
 
 
 def inside(root, name):

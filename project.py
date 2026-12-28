@@ -3,7 +3,7 @@
 What that file names beyond the project's own files counts only after the owner of this computer allowed it (trust.py).
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
 import os
@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from hub_i18n import Told, msg
+import plugins
 import trust
 
 CONFIG = 'gamedevhub.json'
@@ -18,7 +19,7 @@ MARKERS = (('unreal', '*.uproject'), ('unity', 'ProjectSettings/ProjectVersion.t
 AGENT_FOLDERS = ('.omp/agents', '.claude/agents', '.codex/agents', '.hub/mixdog/agents')
 LEAD_FILES = ('.omp/AGENTS.md', 'CLAUDE.md', 'AGENTS.md')
 PATH_KEYS = ('docs', 'design', 'plans', 'status', 'roadmap', 'agents', 'lead', 'units', 'reviews', 'build_lock')
-KEYS = {'root', 'name', 'engine', 'engine_dir', 'code', 'asset_hub', 'taste', 'tools', *PATH_KEYS}
+KEYS = {'root', 'name', 'engine', 'engine_dir', 'code', 'plugins', 'taste', 'tools', *PATH_KEYS}
 LINKED = '.linked'  # Stands for a usual folder that is a link in this project: there is nothing to read.
 VALUES = '.hub/values.json'  # The names, paths and commands GameDevKit writes into what the AI tool reads and runs.
 LOCAL_URL = re.compile(r'http://(?:127\.0\.0\.1|localhost):([1-9]\d{0,4})(/[^\s"\'<>]*)?')
@@ -47,13 +48,14 @@ class Project:
     units: str
     reviews: str
     build_lock: str
-    asset_hub: dict | None
+    plugins: dict  # The hubs it uses, by plugin, each with what the settings say of it.
     taste: Path | None  # The program that owns the taste log. It may lie outside the project.
     tools: tuple[dict, ...]
     trusted: bool
     names: dict  # What the project names beyond its own files, each with what marks its content (trust.py), or None for a mere name.
     allowed: dict  # The part of it the owner allowed, each with its mark then. The fields above hold no other.
-    own_hub: bool = False  # The asset hub is the owner's own copy, which GameDevKit keeps outside every project.
+    kept: frozenset = field(default=frozenset())  # The plugins whose program is the owner's own copy, which GameDevKit keeps outside every project.
+    moved: dict | None = None  # What the person has to write in another way since the last version of the dashboard.
 
     @property
     def key(self):
@@ -64,15 +66,10 @@ class Project:
         """Whether the project names something the owner has not allowed."""
         return not self.names.keys() <= self.allowed.keys()
 
-    @property
-    def hubs(self):
-        """The programs beside the project that hold things waiting for the person, as reviews.py names them."""
-        return ('asset-hub',) if self.asset_hub else ()
-
     def unchanged(self, program):
         """Whether a program, or a file with a mark, is still the one the owner allowed. Asked again each time before it is used."""
         name = str(program)
-        if self.own_hub and name == self.asset_hub['server']:
+        if any(name == self.plugins[plugin]['server'] for plugin in self.kept):
             return True
         try:
             return name in self.allowed and self.allowed[name] == self.names[name](Path(name))
@@ -183,7 +180,7 @@ def read_config(folder):
         raise ConfigError(msg('config_bad_json', file=CONFIG, reason=str(error))) from error
     if not isinstance(config, dict):
         raise ConfigError(msg('config_not_object', file=CONFIG))
-    if unknown := sorted(config.keys() - KEYS):
+    if unknown := sorted(config.keys() - KEYS - old_keys().keys()):
         raise ConfigError(msg('config_unknown_keys', file=CONFIG, keys=', '.join(unknown)))
     return config
 
@@ -198,23 +195,48 @@ def read_root(folder, config):
     return root
 
 
-def read_asset_hub(root, value):
-    if value is None:
-        # GameAssetHub reads this file when it starts in the project folder.
-        return {'config': str(root / 'hub_config.json')} if trust.is_file(root / 'hub_config.json') else None
-    if value is False:
+def old_keys():
+    """The names hubs had in the settings before there were plugins. They are read only to say how to write them now."""
+    return {plugin.old_key: name for name, plugin in plugins.PLUGINS.items() if plugin.old_key}
+
+
+def read_moved(config):
+    """The lines that are written in another way now, and how. None when there are none."""
+    old = {key: config[key] for key in old_keys() if key in config}
+    if not old:
         return None
-    if not isinstance(value, dict) or not value or value.keys() - {'url', 'server', 'config'}:
-        raise ConfigError(msg('config_asset_hub_keys'))
-    if 'url' in value:
-        local_url('asset_hub.url', value['url'], path=False)
-    hub = dict(value)
-    for key in ('server', 'config'):
-        if key in hub:
-            if not isinstance(hub[key], str) or not hub[key].strip():
-                raise ConfigError(msg('config_file_path', key=f'asset_hub.{key}'))
-            hub[key] = str(elsewhere(root, f'asset_hub.{key}', hub[key]))
-    return hub
+    line = lambda value: json.dumps(value, ensure_ascii=False)[1:-1]
+    new = {**{old_keys()[key]: value for key, value in old.items()}, **config.get('plugins', {})}
+    return msg('config_moved', file=CONFIG, old=line(old), new=line({'plugins': new}))
+
+
+def read_plugins(root, config):
+    """The hubs a project uses: those it names, and those whose settings file lies in its folder."""
+    named = config.get('plugins', {})
+    if not isinstance(named, dict) or named.keys() - plugins.PLUGINS.keys():
+        raise ConfigError(msg('config_plugins', names=', '.join(plugins.PLUGINS)))
+    used = {}
+    for name, plugin in plugins.PLUGINS.items():
+        value, key = named.get(name), f'plugins.{name}'
+        if value is None:
+            # A line under its old name is not followed. Until it is changed the hub stays off, whatever that line says.
+            path = plugin.settings_file and plugin.old_key not in config and root / plugin.settings_file
+            if path and trust.is_file(path):
+                used[name] = {'config': str(path)}
+            continue
+        if value is False:
+            continue
+        if not isinstance(value, dict) or not value or value.keys() - {'url', 'server', 'config'}:
+            raise ConfigError(msg('config_plugin_keys', key=key))
+        if 'url' in value:
+            local_url(f'{key}.url', value['url'], path=False)
+        used[name] = dict(value)
+        for part in ('server', 'config'):
+            if part in value:
+                if not isinstance(value[part], str) or not value[part].strip():
+                    raise ConfigError(msg('config_file_path', key=f'{key}.{part}'))
+                used[name][part] = str(elsewhere(root, f'{key}.{part}', value[part]))
+    return used
 
 
 def read_taste(root, value):
@@ -239,9 +261,9 @@ def load_project(folder, allowed=None):
         raise ConfigError(msg('project_folder_missing', path=str(folder)))
     config, trusted, allowed = read_config(folder), allowed is not None, allowed or {}
     root = read_root(folder, config)
-    hub, taste, tools = read_asset_hub(root, config.get('asset_hub')), read_taste(root, config.get('taste')), read_tools(config.get('tools', []))
+    hubs, taste, tools, moved = read_plugins(root, config), read_taste(root, config.get('taste')), read_tools(config.get('tools', [])), read_moved(config)
     names = {**({} if root.is_relative_to(folder) else {str(root): None}), **({str(taste): trust.mark} if taste else {}),
-             **{value: trust.mark if key == 'server' else None for key, value in (hub or {}).items()}, **{tool['url']: None for tool in tools}}
+             **{value: plugins.PLUGINS[name].mark if key == 'server' else None for name, hub in hubs.items() for key, value in hub.items()}, **{tool['url']: None for tool in tools}}
     if str(root) in names and str(root) not in allowed:  # Its files are as unknown as the rest, so this folder is shown as it is.
         root, config, trusted = folder, {key: value for key, value in config.items() if key == 'name'}, False
     elif not root.is_dir():
@@ -276,8 +298,8 @@ def load_project(folder, allowed=None):
         raise ConfigError(msg('config_name'))
     return Project(folder=folder, root=root, name=name.strip() if name else find_name(root, engine_dir), engine=engine, engine_dir=engine_dir,
                    code=tuple(dict.fromkeys(inside(root, 'code', value) for value in code)) if code else (find_code(root, engine_dir),),
-                   asset_hub=hub if trusted and hub and {*hub.values()} <= allowed.keys() else None, taste=taste if trusted and str(taste) in allowed else None,
-                   tools=tuple(tool for tool in tools if trusted and tool['url'] in allowed), trusted=trusted, names=names, allowed=allowed, **paths)
+                   plugins={name: hub for name, hub in hubs.items() if trusted and {*hub.values()} <= allowed.keys()}, taste=taste if trusted and str(taste) in allowed else None,
+                   tools=tuple(tool for tool in tools if trusted and tool['url'] in allowed), trusted=trusted, names=names, allowed=allowed, moved=moved, **paths)
 
 
 class Settings:
@@ -312,16 +334,18 @@ class Settings:
         record = json_object(self.record(folder))
         names = record.get('names')
         project = load_project(folder, names if record.get('folder') == str(folder) and isinstance(names, dict) else None)
-        hub = project.asset_hub or {}
-        if 'config' in hub and 'server' not in hub and (program := self.kept_hub(project.root)):
-            return replace(project, asset_hub={**hub, 'server': str(program)}, own_hub=True)
-        return project
+        kept = {plugin.id: str(program) for plugin in plugins.of(project)
+                if 'config' in (hub := project.plugins[plugin.id]) and 'server' not in hub and (program := self.kept_hub(project.root, plugin))}
+        used = {name: {**hub, 'server': kept[name]} if name in kept else hub for name, hub in project.plugins.items()}
+        return replace(project, plugins=used, kept=frozenset(kept)) if kept else project
 
-    def kept_hub(self, root):
-        """The copy of GameAssetHub GameDevKit keeps in this person's folder, when it connected this project to it."""
+    def kept_hub(self, root, plugin):
+        """The copy of a hub GameDevKit keeps in this person's folder, when it connected this project to it."""
+        if not plugin.kit_folder:
+            return None
         record = json_object(self.path.parent / 'projects' / project_key(root) / 'setup/installed.json')
-        program = self.path.parent / 'tools/GameAssetHub/server.py'
-        return program if record and 'asset-hub' not in record.get('off', ()) and not record.get('folders', {}).get('asset-hub') and trust.is_file(program) else None
+        program = self.path.parent / 'tools' / plugin.kit_folder / 'server.py'
+        return program if record and plugin.id not in record.get('off', ()) and not record.get('folders', {}).get(plugin.id) and trust.is_file(program) else None
 
     def allow(self, project, names):
         """Remember that the person trusts this project with these of the things it names now, beside what it was trusted with before."""

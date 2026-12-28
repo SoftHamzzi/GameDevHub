@@ -8,10 +8,12 @@ from unittest.mock import call, patch
 
 import kit
 from hub_i18n import msg
+from plugins import PLUGINS
 import server
 from server import MapServer
 from test_dashboard import ServerCase, serving
 
+PLUGIN = PLUGINS['asset-hub']
 AFAR = {'Host': 'pc.example.ts.net', 'X-Forwarded-For': '100.64.1.2'}
 # Speaks as GameDevKit's setup.py does, with one file it wants to change.
 FAKE_KIT = '''
@@ -72,7 +74,7 @@ class SetupCase(ServerCase):
         self.addCleanup(sources.stop)
         self.release('kit', '1.1.0', **{'setup.py': FAKE_KIT.replace('PROTOCOL', '1')})
         self.release('hub', '1.0.0', **{'server.py': 'x = 1\n'})
-        self.release('assets', '1.0.0', **{'server.py': '', 'VERSION': '1.0.0\n'})
+        self.release('asset-hub', '1.0.0', **{'server.py': '', 'VERSION': '1.0.0\n'})
 
     def release(self, name, version, **files):
         folder = self.online[name]
@@ -188,7 +190,7 @@ class SetupTests(SetupCase):
         (other / 'RULES.md').write_text('theirs')
         self.config(root=other.as_posix())
         with serving(MapServer(0, self.settings)) as running:
-            for change in ({'do': 'plan'}, {'do': 'apply', 'id': '0' * 64}, {'do': 'undo'}, {'do': 'undo', 'tool': 'art'}, {'do': 'update', 'tool': 'assets'}):
+            for change in ({'do': 'plan'}, {'do': 'apply', 'id': '0' * 64}, {'do': 'undo'}, {'do': 'undo', 'tool': 'art'}, {'do': 'update', 'tool': 'asset-hub'}):
                 self.assertEqual(self.ask(running, 502, **change), msg('setup.other_folder', path=str(other.resolve())))
             with patch.object(kit, 'HERE', self.copy('hub', self.home / 'mine')):  # The dashboard's own copy is not the project's.
                 self.assertEqual(self.ask(running, do='update', tool='hub')['updated'], 'hub')
@@ -270,6 +272,10 @@ class ArtTests(SetupCase):
 
 
 class UpdateTests(SetupCase):
+    def shown(self, view):
+        [plugin] = view['plugins']
+        return plugin['version'], plugin['latest'], plugin['state'], plugin.get('why')
+
     def forward(self, folder, version='1.1.0'):
         commit = kit.releases('hub')[version]
         staged = kit.stage('hub', version, commit, Path(tempfile.mkdtemp(dir=self.home), 'hub'), among=True)
@@ -400,22 +406,22 @@ class UpdateTests(SetupCase):
     def test_only_the_copy_in_the_owners_folder_is_updated(self):
         self.put('hub_config.json', {})
         elsewhere = self.home / 'elsewhere'
-        for folder in (elsewhere, self.root / kit.OLD_PLACE):
+        for folder in (elsewhere, self.root / kit.OLD_PLACE / 'GameAssetHub'):
             self.put('server.py', '', folder)
             self.put('VERSION', '1.0.0', folder)
-        self.release('assets', '1.1.0', VERSION='1.1.0\n')
+        self.release('asset-hub', '1.1.0', VERSION='1.1.0\n')
         with serving(MapServer(0, self.settings)) as running:
-            for folder, why in ((elsewhere, 'setup.elsewhere'), (self.root / kit.OLD_PLACE, 'setup.with_the_kit')):
-                self.config(asset_hub={'server': (folder / 'server.py').as_posix(), 'config': 'hub_config.json'})
-                self.assertEqual(self.ask(running, do='check')['assets'], {'version': '1.0.0', 'latest': '1.1.0', 'state': 'new', 'why': msg(why)})
-                self.assertEqual(self.ask(running, 502, do='update', tool='assets'), msg('setup.elsewhere'))
-            self.copy('assets', self.state / 'tools/GameAssetHub', '--branch', 'v1.0.0')
-            self.config(asset_hub={'config': 'hub_config.json'})
-            self.assertEqual(self.ask(running, do='check')['assets']['state'], 'unknown')  # Another project's.
+            for folder, why in ((elsewhere, msg('setup.elsewhere', name=PLUGIN.name)), (self.root / kit.OLD_PLACE / 'GameAssetHub', msg('setup.with_the_kit'))):
+                self.config(plugins={'asset-hub': {'server': (folder / 'server.py').as_posix(), 'config': 'hub_config.json'}})
+                self.assertEqual(self.shown(self.ask(running, do='check')), ('1.0.0', '1.1.0', 'new', why))
+                self.assertEqual(self.ask(running, 502, do='update', tool='asset-hub'), msg('setup.elsewhere', name=PLUGIN.name))
+            self.copy('asset-hub', self.state / 'tools/GameAssetHub', '--branch', 'v1.0.0')
+            self.config(plugins={'asset-hub': {'config': 'hub_config.json'}})
+            self.assertEqual(self.shown(self.ask(running, do='check'))[2], 'unknown')  # Another project's.
             self.installed(kit='1.1.0', off=[], folders={})
-            self.assertIsNone(self.ask(running, do='check')['assets']['why'])
-            answer = self.ask(running, do='update', tool='assets')
-            self.assertEqual((answer['assets']['version'], answer['assets']['state'], answer['trust']['settled']), ('1.1.0', 'current', True))
+            self.assertIsNone(self.shown(self.ask(running, do='check'))[3])
+            answer = self.ask(running, do='update', tool='asset-hub')
+            self.assertEqual((self.shown(answer)[0::2], answer['trust']['settled']), (('1.1.0', 'current'), True))
             self.assertFalse(running.again)
 
     def test_an_asset_hub_cannot_send_the_question_elsewhere(self):
@@ -431,11 +437,11 @@ class UpdateTests(SetupCase):
                 pass
         asked = []
         with serving(ThreadingHTTPServer(('127.0.0.1', 0), Page)) as page:
-            self.assertIsNone(server.asset_hub_version(f'http://127.0.0.1:{page.server_port}'))
+            self.assertIsNone(PLUGIN.version(f'http://127.0.0.1:{page.server_port}'))
         self.assertEqual(asked, ['/api/update'])
 
     def test_an_asset_hub_that_does_not_say_its_version_is_asked(self):
-        project = self.config(asset_hub={'url': 'http://127.0.0.1:8765'})
+        project = self.config(plugins={'asset-hub': {'url': 'http://127.0.0.1:8765'}})
         view = kit.Setup(self.home).view
-        self.assertEqual(view(project, '1.2.0')['assets'], {'version': '1.2.0', 'latest': None, 'state': 'unknown'})
-        self.assertEqual(view(project)['assets'], {'version': None, 'latest': None, 'state': 'unknown'})
+        self.assertEqual(self.shown(view(project, {'asset-hub': '1.2.0'})), ('1.2.0', None, 'unknown', None))
+        self.assertEqual(self.shown(view(project)), (None, None, 'unknown', None))

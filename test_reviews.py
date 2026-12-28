@@ -10,15 +10,16 @@ from urllib.parse import urlencode
 import wave
 
 from project import load_project
+import plugins
 import reviews
 import server
 from server import MapServer
 from snapshot import fact_lines, find_picture, schedule_state, subject, work_name
-from test_dashboard import ServerCase, serving
+from test_dashboard import ServerCase, asset_hub_at, serving
 
 PNG = b'\x89PNG\r\n\x1a\n'
-# An asset hub that lets no other device in.
-SHUT = {'asset-hub': (server.running_asset_hub, server.asset_hub_state, lambda *_: {'address': None})}
+# A plugin that lets no other device in.
+SHUT = patch.object(plugins.Plugin, 'from_afar', lambda *_: {'address': None})
 
 
 def nothing(*, running=False):
@@ -93,14 +94,10 @@ class ReviewTests(PictureCase):
             self.assertEqual(get('/api/reviews/picture', file=assets['items'][0]['pictures'][0]), (200, picture.read_bytes()))
             self.assertEqual(get('/api/reviews/picture', file='Art/bot.png')[0], 404)
             # A phone that the hub does not let in does not see the hub's reviews here either.
-            with patch.dict(server.HUBS, SHUT):
+            with SHUT:
                 self.assertEqual(running.review_view(project, True), nothing())
-        with serving(MapServer(0, self.settings)) as running, patch.object(server, 'ASSET_PORTS', []):
-            self.assertEqual(look(running), (200, server.NO_REVIEWS))
-
-    def test_an_older_hub_is_asked_by_its_first_address(self):
-        with self.hub(inbox={'items': [self.item()]}) as url:
-            self.assertEqual([item['asset_id'] for item in reviews.listed(url, server.fetch)], ['Art/Bot'])
+        with serving(MapServer(0, self.settings)) as running, asset_hub_at():
+            self.assertEqual(look(running), (200, nothing()))
 
     def view(self, queue, **hub):
         """What the first page is told, on this PC and on a phone that the asset hub does not let in."""
@@ -110,7 +107,7 @@ class ReviewTests(PictureCase):
         with self.hub(self.folder / 'hub_config.json', queue=queue and {'items': queue}, **hub), serving(MapServer(0, self.settings)) as running:
             status, here = self.request(running, 'POST', f'/api/look?project={project.key}', {'at': 'reviews'})
             self.assertEqual(status, 200)
-            with patch.dict(server.HUBS, SHUT):
+            with SHUT:
                 return here, running.review_view(project, True)
 
     def test_questions_and_pictures_have_a_section_each_and_questions_asked_together_count_as_one(self):
@@ -135,12 +132,6 @@ class ReviewTests(PictureCase):
         self.assertEqual((horn['id'], horn['withdrawn'], horn['draft']), ('question:horn', True, True))
         self.assertEqual(phone, nothing())
 
-    def test_another_hub_is_one_more_entry(self):
-        other = reviews.Inbox('sounds', {'id': 'asset_hub'}, 'wave', 'asset-hub', lambda item: item['asset_id'].startswith('Sound/'))
-        with patch.object(reviews, 'INBOXES', (*reviews.INBOXES, other)):
-            here, _ = self.view([self.item('Sound/Horn')])
-        self.assertEqual([(part['id'], len(part['items'])) for part in here['inboxes']], [('questions', 0), ('asset-hub', 1), ('sounds', 1)])
-
     def test_a_group_without_a_title_is_called_by_its_first_question(self):
         files = {}
         [card], files = self.cards(self.question('door', 'Which door?', group=('g', '', 2, 2)), self.question('lamp', 'Which lamp?', group=('g', '', 1, 2)))
@@ -160,18 +151,6 @@ class ReviewTests(PictureCase):
         questions, assets = here['inboxes']
         self.assertEqual((questions['unsent']['id'], assets['unsent'], assets['items']), ('question:first', {'count': 1, 'id': 'Art/Bot'}, []))
         self.assertEqual(phone, nothing())
-
-    def test_the_list_of_an_older_hub_shows_as_before(self):
-        self.picture('Art/bot.png')
-        # It has no `question` or `has_draft`, and its first list also holds what was answered long ago.
-        inbox = [self.item(request_files=[{'path': 'Art/bot.png'}], choice={'question': 'Which colour?'}, request_summary='Two takes.'),
-                 self.item('Art/Old', 'reviewed')]
-        here, _ = self.view(None, inbox={'items': inbox})
-        questions, assets = here['inboxes']
-        self.assertEqual((questions, 'unsent' in assets), (nothing(running=True)['inboxes'][0], False))
-        [card] = assets['items']
-        self.assertEqual((card['id'], card['name'], card['question'], card['summary'], len(card['pictures']), card['draft']),
-                         ('Art/Bot', 'Bot', 'Which colour?', 'Two takes.', 1, False))
 
 
 class DocumentPictureTests(PictureCase):

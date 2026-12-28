@@ -24,7 +24,7 @@ It runs on your own computer. No account, no upload, no telemetry. Free under AG
 
 - Works with Unreal, Unity and Godot projects. Your documents are never changed. Files go into the project only when you press **Set up** or **Apply** on the [Setup page](#set-up-and-update).
 - Needs Python 3.11 or later and a browser. No packages to install.
-- Shows [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) and other local tools inside the same page.
+- Shows other hubs as [plugins](#plugins-and-other-tools) inside the same page. [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub), for pictures, models and sounds, is the first.
 - Installs as an app on this computer, a phone or a tablet, [see below](#use-it-as-an-app).
 - In English, Korean, Japanese and Chinese. It follows your browser's language, and the settings can choose another. Your documents stay in the language they are written in.
 
@@ -48,9 +48,9 @@ Everything is read from the documents and code already in your project. Each pag
 
 ### Today
 
-The picture at the top of this file: what you can choose or answer now from [GameAssetHub](#gameassethub-and-other-tools), the questions waiting for you in your documents, what to play or look at, what is being made, and the way to release.
+The picture at the top of this file: what you can answer or choose now, the questions waiting for you in your documents, what to play or look at, what is being made, and the way to release.
 
-**Choose now** holds the pictures and sounds an AI wants you to judge and the [questions it asks in words](#questions-in-words). Questions asked together are one card that says how many are left. The number on **Today** and in the browser's title counts these cards. One line appears when an answer you gave was not sent.
+**Choose now** has a section for the [questions an AI asks in words](#questions-in-words) and one for each [plugin](#plugins-and-other-tools), such as the pictures and sounds that wait in GameAssetHub. Questions asked together are one card that says how many are left. The number on **Today** and in the browser's title counts these cards. One line appears when an answer you gave was not sent.
 
 ### Design and plans
 
@@ -82,13 +82,13 @@ Under **More**. Who does which step. Press a role to see what it may do; the who
 
 ## Set up and update
 
-![The Setup page: four tiles, each with its state and one button](docs/screenshots/setup.png)
+![The Setup page: tiles, each with its state and one button](docs/screenshots/setup.png)
 
-The **Setup** page keeps four things up to date, each with its state and one button:
+The **Setup** page keeps these up to date, each with its state and one button:
 
 - **Project setup:** the roles, rules, workflow, document templates and tools your AI agents follow, from [GameDevKit](https://github.com/SoftHamzzi/GameDevKit). It finds your engine and AI tool by itself.
 - **GameDevHub:** this program.
-- **GameAssetHub:** the tool for looking at models, pictures and sounds.
+- **Plugins:** the hubs shown inside the dashboard, such as GameAssetHub for models, pictures and sounds. Each has its version, updates and a button that connects it.
 - **ArtHarness** (optional): a skill that helps your AI learn your taste in art and keep to it, from [ArtHarness](https://github.com/SoftHamzzi/ArtHarness). It is a trial: whether it helps has not been measured yet. It has its own licence, AGPL-3.0-only; what you make with it is yours. It goes into the skill folders your AI tools use (`.omp/skills`, `.claude/skills`, `.agents/skills`), and deleting its `art-direction` folder there removes it.
 
 You see what would change before anything is written. Files you changed stay as they are, and when you and the new version both changed a file, you choose with the difference in front of you. The last change can be taken back, for the project setup and for ArtHarness each.
@@ -137,7 +137,7 @@ Most projects need no setup: the engine, the source folder, `DOCS/` or `docs/`, 
   "name": "My Game",
   "docs": "Documents",
   "code": ["Source", "Plugins/Weather/Source"],
-  "asset_hub": {"server": "C:/Tools/GameAssetHub/server.py"}
+  "plugins": {"asset-hub": {"server": "C:/Tools/GameAssetHub/server.py"}}
 }
 ```
 
@@ -152,7 +152,7 @@ Most projects need no setup: the engine, the source folder, `DOCS/` or `docs/`, 
 | `agents`, `lead` | Agent role files and the main agent's instructions | `.omp`, `.claude`, `.codex` or Mixdog folders; `CLAUDE.md` or `AGENTS.md` |
 | `code` | List of source folders | `Source`, `Assets`, `src` or `scripts` |
 | `units`, `reviews`, `build_lock` | Work-unit records, review results, build lock file | `Saved/Units`, `Saved/QA/reviews`, `Saved/QA/build.lock` in the engine project |
-| `asset_hub` | GameAssetHub, see below. `false` hides it | Shown when the project has a `hub_config.json` |
+| `plugins` | Hubs shown inside the dashboard, such as GameAssetHub, [see below](#plugins-and-other-tools) | GameAssetHub is shown when the project has a `hub_config.json` |
 | `taste` | The program that keeps a taste log, see below | None |
 | `tools` | Other local tools, see below | None |
 | `root` | Project folder, when the file is kept somewhere else | The folder holding the file |
@@ -173,33 +173,40 @@ Headings and words can be in English or Korean, in any mix.
 
 A finished or shelved plan's old failures are kept as history and never counted as today's failures. A project without these documents simply shows empty cards.
 
-## GameAssetHub and other tools
+## Plugins and other tools
+
+A plugin is another hub that opens inside this page. It has its own place in the menu, its own section on **Today** and its own tile on the Setup page with its version, updates and a button that connects it. [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub), where you look at and review models, pictures and sounds, is the first one. [How to make a hub a plugin](docs/plugins.md).
 
 ![GameAssetHub shown inside the dashboard](docs/screenshots/asset-hub.png)
 
-Name the asset hub in one of these ways:
+Name a plugin in one of these ways, or write `false` to turn it off:
 
 ```json
-"asset_hub": {"server": "C:/Tools/GameAssetHub/server.py"}
-"asset_hub": {"url": "http://127.0.0.1:8765"}
+"plugins": {"asset-hub": {"server": "C:/Tools/GameAssetHub/server.py"}}
+"plugins": {"asset-hub": {"url": "http://127.0.0.1:8765"}}
 ```
 
 With `server`, the page has a button that starts the hub and shows it in place. With `url`, it shows a hub you start yourself; that hub must allow the dashboard with `--embed-origin http://127.0.0.1:4174` or `embed_origins` in its `hub_config.json`. If you start it by hand with a config file kept outside the project, also pass `--repo-root <project folder>`. The hub opens in the dashboard's language and colors with its side columns closed, and its own saved settings stay as they are.
 
-The page shows only the hub of the open project. GameAssetHub 1.2 and older do not say which project they show, so update them or write their address in `url`.
+The page shows only the hub of the open project. GameAssetHub 1.6 or later is needed; an older one is named on the page with the way to update it.
+
+> **Before 2.0** this was written `"asset_hub": {...}`. Change it to `"plugins": {"asset-hub": {...}}`. The page shows the exact line, and updating the project files on the Setup page changes it for you.
 
 ### Questions in words
 
-An AI can ask you to decide something that is not a picture, such as a rule or a price. You see it under **Choose now** on **Today**; press the card to read it and answer in the asset hub, by picking an option or in your own words. The answer goes back to the AI session that asked. On a phone the card opens the asset hub at its own address, and it is shown there only when the asset hub lets the phone in.
+An AI can ask you to decide something that is not a picture, such as a rule or a price. You find it in the **Questions** section of **Today** and in the **Questions** page of the menu, apart from the reviews of the plugins. Press a card to read it and pick an option or answer in your own words.
 
-- **It needs GameAssetHub 1.5 or later**, connected to your AI tool. An older one shows its picture reviews as before.
+- **Send now or later.** **Save answer** keeps it; you can change it, save more of them and send them all at once. **Save and send now** sends it straight away. What you sent stays there to look up.
+- The answer goes back to the AI session that asked.
+- **On a phone** the page opens inside the dashboard when the dashboard and GameAssetHub both let the phone in through Tailscale. There is no notification for a question: GameAssetHub notifies about its reviews only, and the dashboard sends none.
+- **It needs GameAssetHub 1.6 or later**, which keeps the questions, connected to your AI tool.
 - **After updating GameAssetHub, start your AI sessions again.** A session that was open before runs the old tools and cannot ask.
 - **If you use a language you added to GameAssetHub yourself**, fill in its new texts there. Until then it shows your system language.
 - **For the AI:** the MCP tool `ask_questions` asks 1–8 questions at once and `withdraw_question` takes one back. [What they take](https://github.com/SoftHamzzi/GameAssetHub#connect-over-mcp). Tell your AI in its instructions to use them, or it will go on asking in the chat.
 
 ### Notifications and other tools
 
-The asset hub can notify a phone, tablet or computer of new review requests and questions. The settings here, the toolbar above the hub and the asset hub's page on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
+A plugin can notify a phone, tablet or computer; GameAssetHub does for new review requests. The settings here, the toolbar above the hub and the plugin's page on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications.
 
 `server` names a program that runs on your computer when you press the button, once you [trust the project](#trust). The Setup page connects only the copy in your own folder to your AI tool, never the one `server` names: an AI tool would run a changed program without asking. To use your own copy, leave `server` out.
 

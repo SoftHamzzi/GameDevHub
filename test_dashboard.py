@@ -623,7 +623,7 @@ class ToolTests(ProjectCase):
         self.assertEqual([(tool['id'], tool['name'], tool['program'], tool.get('of'), tool.get('own'), tool.get('plugin')) for tool in snapshot(project)['tools']],
                          [('questions', msg('inbox_questions'), 'asset-hub', 'questions', True, None), ('asset-hub', asset_hub().name, 'asset-hub', None, None, True)])
         with self.hub(config) as url:
-            self.assertEqual(asset_hub().state(project, self.page)['running'], {'url': url + '/', 'page': url + '/', 'embeddable': True})
+            self.assertEqual(asset_hub().state(project, self.page)['running'], {'url': url + '/assethub/', 'page': url + '/assethub/', 'embeddable': True})
         with self.hub(config, ancestors="'none'"):
             self.assertFalse(asset_hub().state(project, self.page)['running']['embeddable'])
         # Another project's hub, and an older one that does not say whose it is, are never guessed from a title.

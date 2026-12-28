@@ -13,6 +13,8 @@
 
 ## [1.2.0] - 2026-12-27
 
+Not released on its own: it comes with 1.3.0.
+
 The pages show less at once: a picture or shape first, a number second, a sentence last. Everything else opens with one press.
 
 - **Today** replaces the overview. It shows the reviews that wait in [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) as picture and sound cards that open there, three counts (questions for you, things to play or look at, work under way) and the way to release with the current stretch marked.

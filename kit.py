@@ -329,16 +329,43 @@ class Setup:
         elif tool == 'assets':
             self.get_kit()
             self.run_setup(project, '--update-tools')
-        elif reason := why_not(folder):  # Known before anything is downloaded.
-            raise SetupError(reason)
         else:
-            with self.new_folder() as new:
-                commit = self.found['hub'][version]
-                staged = stage('hub', version, commit, Path(new, 'hub'), among=True)
-                if not starts(staged):
-                    raise SetupError(msg('setup.does_not_start'))
-                move_forward(folder, version, commit, staged)
+            self.move_hub(version, self.found['hub'][version])
         return {'updated': tool, 'version': version}
+
+    def move_hub(self, version, commit):
+        """Put a release in the place of the dashboard's own copy. The button and the automatic update both do exactly this."""
+        if reason := why_not(HERE):  # Known before anything is downloaded.
+            raise SetupError(reason)
+        with self.new_folder() as new:
+            staged = stage('hub', version, commit, Path(new, 'hub'), among=True)
+            if not starts(staged):
+                raise SetupError(msg('setup.does_not_start'))
+            move_forward(HERE, version, commit, staged)
+
+    def newest_hub(self):
+        """The newest release of the dashboard and its commit, asked from its repository alone. (None, None) without an answer."""
+        found = releases('hub')
+        latest = max(found, key=number, default=None)
+        return latest, found.get(latest)
+
+    def update_by_itself(self, version, commit):
+        """The Update button without a person. True when the copy was moved.
+
+        The lock then stays taken: this server is about to stop, so nothing else may start writing.
+        """
+        self.lock.acquire()
+        moved = False
+        try:
+            if state_of(version_of(HERE), version) == 'new':
+                self.move_hub(version, commit)
+                moved = True
+        except (SetupError, OSError):
+            pass  # The old version stays. The Setup page says why when it is asked.
+        finally:
+            if not moved:
+                self.lock.release()
+        return moved
 
     def get_kit(self):
         """Bring the hub's own copy of GameDevKit to the newest release. Without a network the one already here is used."""

@@ -106,6 +106,9 @@ kbd {font-size:10px;color:var(--muted)}
 .app-settings {display:grid;gap:7px}
 .app-settings button {display:flex;align-items:center;justify-content:center;gap:7px}
 .app-settings:empty {display:none}
+.app-version {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 8px;padding:6px 14px 8px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.app-version:empty {display:none}
+.app-version button {font-size:inherit}
 .phone-setup {inset:0;margin:auto;width:min(560px,100vw - 24px);height:fit-content;max-height:calc(100dvh - 40px);padding:18px 20px;overflow:auto;font-size:13px;line-height:1.6}
 .phone-setup:popover-open {gap:12px}
 .phone-setup h2 {font-size:17px}
@@ -544,6 +547,7 @@ pre {margin:0;padding:9px 11px;border:1px solid var(--border);border-radius:7px;
   .views .label,.views .count:not([data-tone]) {display:none}
   .views .count[data-tone] {position:absolute;top:-1px;right:-1px;min-width:0;padding:0 4px;font-size:10px;line-height:1.4}
   .views h2 {height:1px;margin:6px 4px;overflow:hidden;background:var(--border);color:transparent}
+  .library>.app-version {justify-content:center;padding:6px 1px;font-size:10px;text-align:center}
   .chrome-main,.chrome-sub {padding-inline:8px}
   .chrome-sub {flex-wrap:wrap;gap:5px;padding-block:5px}
   .chrome-sub .search {flex:1 1 140px}

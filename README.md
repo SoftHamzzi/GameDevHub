@@ -91,10 +91,11 @@ The **Setup** page keeps four things up to date, each with its state and one but
 
 You see what would change before anything is written. Files you changed stay as they are, and when you and the new version both changed a file, you choose with the difference in front of you. The last change can be taken back, for the project setup and for ArtHarness each.
 
-- The page asks GitHub for new versions when you open it on this computer or press a button on it, and at no other time. It sends nothing about your project.
+- The page asks GitHub for new versions when you open it on this computer or press a button on it. While **Automatic updates** is on, the dashboard also asks once a day whether there is a newer GameDevHub. It sends nothing about your project.
 - It downloads only released versions from these four repositories. GameDevKit's scripts then compare and write the files on this computer. The record of what it wrote and the files as they were are kept in your own folder, `~/.gamedevhub`.
 - Changes are made on this computer only. Another device sees the states.
 - GameDevHub updates itself when it was cloned with Git and nothing in its folder was changed. The new version is downloaded into a folder of its own and must start there before it takes the old one's place. Otherwise the page says why and links the new version.
+- **Automatic updates** is on unless you switch it off on the Setup page. It does what the **Update** button does, to the dashboard only, never to project files: the dashboard starts again at the same address, and an open page shows the new version when you come back to it. The foot of the side bar shows the running version (on a phone, under **More**).
 - Git must be installed for this page.
 
 ### Trust

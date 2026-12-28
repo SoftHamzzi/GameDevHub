@@ -66,6 +66,9 @@ MAX_BODY = 16384
 MAX_REQUESTS = 64  # At once. A browser opens about six connections for each page.
 PATIENCE = 20  # Seconds for a whole request to arrive, and for each piece of the answer to be taken.
 WATCH, WATCH_TASTE = 30, 300  # Seconds between two looks at the projects' tools for the owner's other devices.
+# Seconds: before the first look for a newer dashboard, so that whoever started this one has reached it; between two looks;
+# and between two questions to GitHub.
+UPDATE_FIRST, UPDATE_TURN, UPDATE_EVERY = 60, 60 * 60, 24 * 60 * 60
 NO_REVIEWS = {'running': False, 'items': []}
 # A project's program runs from its approved files. Prepared code that lies beside them is not used, and none is written.
 CLEAN = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPYCACHEPREFIX': str(HERE / '__pycache__/projects')}
@@ -203,6 +206,7 @@ class MapServer(ThreadingHTTPServer):
         super().__init__((LOOPBACK, port), MapHandler)
         self.door = phone.Door(self.server_port)
         self.kit = kit.Setup(self.settings.path.parent)
+        self.version = kit.version_of(kit.HERE)  # Of the code that runs, also while a newer one already lies in the folder.
         self.run = secrets.token_hex(8)  # A page that waits for the updated dashboard sees by this that it is another one.
         self.again = False  # Start once more after stopping: this copy has been updated.
 
@@ -289,6 +293,41 @@ class MapServer(ThreadingHTTPServer):
                 turn += 1
             time.sleep(WATCH)
 
+    def newer(self):
+        """The release the dashboard has heard of that is newer than the running one, or None."""
+        latest = self.settings.read()['update_latest']
+        return latest if kit.state_of(self.version, latest) == 'new' else None
+
+    def heard_of(self, latest, **more):
+        with self.settings_lock:
+            if latest and latest != self.settings.read()['update_latest']:
+                more['update_latest'] = latest
+            if more:
+                self.settings.write(**more)
+
+    def update_itself(self):
+        """One look of the automatic update: GitHub is asked once a day, and a newer release goes in. True when one did."""
+        chosen = self.settings.read()
+        if not chosen['auto_update'] or 0 <= time.time() - chosen['update_checked'] < UPDATE_EVERY:
+            return False
+        latest, commit = self.kit.newest_hub()
+        self.heard_of(latest, update_checked=time.time())
+        return bool(latest) and self.kit.update_by_itself(latest, commit)
+
+    def keep_current(self):
+        """While the switch is on, take newer releases of the dashboard and start again with them."""
+        pause = UPDATE_FIRST
+        while True:
+            time.sleep(pause)
+            pause = UPDATE_TURN
+            try:
+                moved = self.update_itself()
+            except (Told, OSError):
+                continue
+            if moved:
+                self.again = True
+                return self.shutdown()
+
     def look_for_others(self, taste=True):
         for folder in self.settings.read()['projects']:
             try:
@@ -328,7 +367,16 @@ class MapServer(ThreadingHTTPServer):
             with self.settings_lock:
                 self.settings.allow(project, project.names)
             return {}
+        if isinstance(change, dict) and change.get('do') == 'auto':
+            if change.keys() != {'do', 'on'} or not isinstance(change['on'], bool):
+                raise ValueError
+            with self.settings_lock:
+                self.settings.write(auto_update=change['on'])
+            return {}
+        known = self.kit.latest
         done = self.kit.change(project, change)
+        if self.kit.latest is not known:  # It has asked GitHub anew. An older answer must not undo what is heard since.
+            self.heard_of(self.kit.latest.get('hub'))
         if change['do'] == 'check' and project.asset_hub:
             self.hub_versions[project.key] = asset_hub_version(running_asset_hub(project))
         elif change['do'] in ('apply', 'undo') and change.get('tool', 'kit') == 'kit':
@@ -510,7 +558,8 @@ class MapHandler(BaseHTTPRequestHandler):
         elif route == '/sw.js':
             self.send_body(service_worker(), 'text/javascript')
         elif route == '/api/health':
-            self.reply({'app': APP_ID, 'build': BUILD, 'page': page_version(), 'run': self.server.run})
+            self.reply({'app': APP_ID, 'build': BUILD, 'page': page_version(), 'run': self.server.run,
+                        'version': self.server.version, 'newer': self.server.newer()})
         elif route == '/api/projects':
             self.projects()
         elif route == '/api/phone':
@@ -728,7 +777,8 @@ class MapHandler(BaseHTTPRequestHandler):
         else:
             restart = bool(done) and done[0].get('updated') == 'hub'
             self.server.again |= restart
-            self.reply(dict(this_pc=self.on_this_pc, trust=asked, **view, **(done[0] if done else {})))
+            self.reply(dict(this_pc=self.on_this_pc, trust=asked, auto=self.server.settings.read()['auto_update'],
+                            **view, **(done[0] if done else {})))
             if restart:
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
 
@@ -1076,6 +1126,7 @@ def main():
     with MapServer(args.port, settings) as server:
         print(f'GameDevHub: http://{LOOPBACK}:{server.server_port}', flush=True)
         threading.Thread(target=server.watch, daemon=True).start()
+        threading.Thread(target=server.keep_current, daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

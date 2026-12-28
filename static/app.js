@@ -326,7 +326,22 @@ function syncMore() {
   const rest = besides();
   for (const tab of navigation()) tab.toggleAttribute('data-more', rest.includes(tab.dataset.tab));
   const entry = (name, text, action, value) => button([icon(name), text], action, value, 'sheet-row');
-  $('more').replaceChildren(...rest.map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), entry('help', t('about_this_view'), 'aside', ''));
+  $('more').replaceChildren(...rest.map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), entry('help', t('about_this_view'), 'aside', ''),
+    div('app-version', versionLine()));
+}
+// The running dashboard's version, and a quiet mark while a newer one is out. Setup is where it is put in.
+let release = {};
+const versionLine = () => [release.version && el('span', {}, release.version),
+  release.newer && button(t('new_version'), 'tab', 'setup', 'link', { title: release.newer })].filter(Boolean);
+function drawVersion() {
+  $('app-version').replaceChildren(...versionLine());
+  if (data) syncMore();
+}
+async function readHealth() {
+  const health = await api('/api/health');
+  release = health;
+  drawVersion();
+  return health;
 }
 // Only what waits for the person is counted in the navigation.
 function syncRail() {
@@ -455,7 +470,7 @@ function selectTab(tab, { focus = false, step = false, place = {} } = {}) {
 // setup.js draws this page. The project's key goes with it, so it never works on another one.
 function openSetup() {
   $('setup-view').dataset.project = current?.key || '';
-  window.SetupPage?.open($('setup-view'), () => refresh(true));
+  window.SetupPage?.open($('setup-view'), () => refresh(true), () => readHealth().catch(() => { /* The next read says what is wrong. */ }));
 }
 
 /* Where the reader is. Each step into a view, a detail or an open sheet is one entry in the browser's history,
@@ -1809,6 +1824,7 @@ function showLanguageChoice() {
 function relabel() {
   $('language').replaceChildren(el('option', { value: '' }, t('follow_system')), ...languages.map(id => el('option', { value: id }, t(`language_${id}`))));
   showLanguageChoice();
+  drawVersion();
   document.querySelector('link[rel=manifest]').href = `/manifest.webmanifest?lang=${language}`;
   $('connection').lastElementChild.textContent = connection();
   $('project-name').textContent = data?.project || current?.name || t('project');
@@ -1854,7 +1870,7 @@ document.addEventListener('visibilitychange', () => {
 let pageVersion;
 async function resume() {
   try {
-    const { page } = await api('/api/health');
+    const { page } = await readHealth();
     // Never while something is being written, here or in a tool's page.
     if (pageVersion && page !== pageVersion && !document.querySelector('.tool-pane iframe,.inspector details[open] form') && !document.activeElement.matches('input,textarea')) return location.reload();
     pageVersion ??= page;

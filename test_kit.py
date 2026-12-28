@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import kit
 from hub_i18n import msg
@@ -292,6 +292,65 @@ class UpdateTests(SetupCase):
             self.assertEqual(self.ask(running, do='update', tool='hub')['hub']['version'], '1.1.0')
             self.assertTrue(running.again)
         self.assertEqual((folder / 'server.py').read_text(), 'x = 2\n')
+
+    def a_day_later(self):
+        self.settings.write(update_checked=self.settings.read()['update_checked'] - server.UPDATE_EVERY)
+
+    def health(self, running):
+        answer = self.request(running, 'GET', '/api/health')[1]
+        return answer['version'], answer['newer']
+
+    def test_a_newer_release_goes_in_by_itself_and_github_is_asked_once_a_day(self):
+        folder = self.copy('hub', self.home / 'mine')
+        with patch.object(kit, 'HERE', folder), patch.object(kit, 'releases', side_effect=kit.releases) as asked, \
+                serving(MapServer(0, self.settings)) as running:
+            self.assertFalse(running.update_itself())
+            self.assertEqual((asked.call_args_list, self.health(running)), ([call('hub')], ('1.0.0', None)))
+            self.release('hub', '1.1.0', **{'server.py': 'x = 2\n'})
+            self.assertFalse(running.update_itself())  # It was asked within the day.
+            self.assertEqual(asked.call_count, 1)
+            self.a_day_later()
+            self.assertTrue(running.update_itself())
+            self.assertEqual(asked.call_args_list, [call('hub')] * 2)
+            # The running code is still the old one, until the server has started again.
+            self.assertEqual(self.health(running), ('1.0.0', '1.1.0'))
+        self.assertEqual((folder / 'server.py').read_text(), 'x = 2\n')
+
+    def test_with_the_switch_off_only_the_page_asks(self):
+        folder = self.copy('hub', self.home / 'mine')
+        self.release('hub', '1.1.0', **{'server.py': 'x = 2\n'})
+        with patch.object(kit, 'HERE', folder), serving(MapServer(0, self.settings)) as running:
+            self.assertTrue(self.request(running, 'GET', '/api/setup')[1]['auto'])
+            self.assertFalse(self.ask(running, do='auto', on=False)['auto'])
+            self.ask(running, 400, do='auto', on='no')
+            self.assertEqual(self.request(running, 'POST', '/api/setup', {'change': {'do': 'auto', 'on': True}}, **AFAR)[0], 403)
+            with patch.object(kit, 'releases', side_effect=AssertionError('nobody asked')):
+                self.assertFalse(running.update_itself())
+                self.assertEqual(self.health(running), ('1.0.0', None))
+            self.ask(running, do='check')
+            self.assertEqual(self.health(running), ('1.0.0', '1.1.0'))
+        with serving(MapServer(0, self.settings)) as running:  # Both are remembered.
+            self.assertFalse(running.update_itself())
+            self.assertFalse(self.request(running, 'GET', '/api/setup')[1]['auto'])
+        self.assertEqual((folder / 'server.py').read_text(), 'x = 1\n')
+
+    def test_the_automatic_update_refuses_what_the_button_refuses(self):
+        folder = self.copy('hub', self.home / 'mine')
+        with patch.object(kit, 'HERE', folder), serving(MapServer(0, self.settings)) as running:
+            def stays(source):
+                self.a_day_later()
+                self.assertFalse(running.update_itself())
+                self.assertEqual((folder / 'server.py').read_text(), source)
+                self.ask(running, do='check')  # And the dashboard goes on answering.
+
+            self.release('hub', '1.1.0', **{'server.py': 'this is not Python\n'})
+            stays('x = 1\n')
+            self.release('hub', '1.2.0', **{'server.py': 'x = 3\n'})
+            (folder / 'server.py').write_text('x = 0  # mine\n')
+            stays('x = 0  # mine\n')
+            git(folder, 'commit', '-am', 'mine')
+            stays('x = 0  # mine\n')
+            self.assertEqual(self.health(running), ('1.0.0', '1.2.0'))
 
     def test_a_copy_with_work_in_it_stays_as_it_is(self):
         folder = self.copy('hub', self.home / 'mine')

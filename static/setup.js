@@ -35,7 +35,7 @@ const helpers = { omp: 'omp', 'claude-code': 'Claude Code', codex: 'Codex', mixd
 const questions = { engine_project: 'setup.ask_engine', harness: 'setup.ask_ai_tool' };
 
 // What is on the page. `screen` is one of: tiles, plan, ask, done, undone, restarting.
-let host, page, request = 0, changed = () => {};
+let host, page, request = 0, changed = () => {}, heard = () => {};
 const fresh = project => ({ project, screen: 'tiles', view: null, tool: 'kit', options: {}, plan: null, take: new Set(), known: null, busy: '', trouble: null, result: null });
 
 function el(tag, attrs, ...children) {
@@ -95,7 +95,11 @@ function show(screen) {
   draw();
 }
 
-const check = again => work('setup.checking', async mine => { mine.view = await ask({ do: 'check', again }); });
+const check = again => work('setup.checking', async mine => {
+  mine.view = await ask({ do: 'check', again });
+  heard();  // The check may have found a newer dashboard.
+});
+const automatic = on => work('setup.applying', async mine => { mine.view = await ask({ do: 'auto', on }); });
 // `tool` is whose files the plan is about: the project settings, or ArtHarness.
 const look = (options, tool = page.tool) => work('setup.working', async mine => {
   const { plan } = await ask({ do: 'plan', tool, ...options });
@@ -166,6 +170,8 @@ function tile(name) {
     el('p', { class: 'setup-about' }, t(text)),
     el('p', { class: 'setup-state' }, chip(t(label, { version: tool.latest }), tone), tool.version && el('span', { class: 'muted' }, tool.version)),
     tool.why && el('p', { class: 'setup-why' }, say(tool.why)),
+    name === 'hub' && view.this_pc && el('label', { class: 'setup-auto' },
+      el('input', { type: 'checkbox', role: 'switch', id: 'setup-auto', checked: view.auto, disabled: !!page.busy, onchange: event => automatic(event.target.checked) }), t('setup.automatic')),
     name === 'art' && el('p', { class: 'setup-why' }, t('setup.art_trial')),
     name === 'assets' && tool.state === 'none' && el('p', { class: 'setup-why' }, t('setup.with_the_kit')),
     actions.length ? el('div', { class: 'setup-actions' }, actions) : null);
@@ -270,11 +276,12 @@ function draw() {
   } else if (focus) document.getElementById(focus)?.focus();
 }
 
-/** `after` runs once the project's files or what it may use have changed. */
-async function open(container, after = changed) {
+/** `after` runs once the project's files or what it may use have changed, `seen` after each look for new releases. */
+async function open(container, after = changed, seen = heard) {
   const project = container.dataset.project || '';
   host = container;
   changed = after;
+  heard = seen;
   if (page?.project !== project) page = fresh(project);
   draw();
   if (!project || page.busy || page.screen !== 'tiles') return;

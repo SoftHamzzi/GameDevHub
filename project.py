@@ -286,7 +286,11 @@ class Settings:
         projects = data.get('projects')
         return {'projects': [item for item in projects if isinstance(item, str)] if isinstance(projects, list) else [],
                 'phone_access': data.get('phone_access') is True,
-                'phone_port': data.get('phone_port') if isinstance(data.get('phone_port'), int) else None}
+                'phone_port': data.get('phone_port') if isinstance(data.get('phone_port'), int) else None,
+                'auto_update': data.get('auto_update') is not False,
+                # When the dashboard last asked for a newer release by itself, and the newest one it has heard of.
+                'update_checked': data.get('update_checked') if isinstance(data.get('update_checked'), (int, float)) else 0,
+                'update_latest': data.get('update_latest') if isinstance(data.get('update_latest'), str) else None}
 
     def write(self, **changes):
         self.replace(self.path, {**self.read(), **changes})

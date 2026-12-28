@@ -37,6 +37,8 @@
 .setup-about {color:var(--muted)}
 .setup-state {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 .setup-why {font-size:12.5px;color:var(--muted)}
+.setup-auto {display:flex;align-items:center;gap:8px;min-height:34px;cursor:pointer}
+.setup-auto input {width:17px;height:17px;margin:0;accent-color:var(--accent)}
 .setup-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .setup-tile .setup-actions {justify-content:center;margin-top:auto;padding-top:8px}
 
@@ -84,7 +86,7 @@
 
 @media(pointer:coarse) {
   .setup :is(button:not(.icon-button),select,summary) {min-height:44px}
-  .setup :is(.setup-parts,.setup-sides,.setup-trust) label {min-height:44px}
+  .setup :is(.setup-parts,.setup-sides,.setup-trust) label,.setup-auto {min-height:44px}
   .setup-sides label {align-items:center}
 }
 @media(max-width:1240px) {.setup-tiles {grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -95,7 +97,7 @@
   .setup-tile {display:grid;grid-template-columns:64px minmax(0,1fr);justify-items:start;gap:3px 14px;padding:16px;text-align:left}
   .setup-tile .setup-picture {grid-row:1/span 3;width:64px;height:64px;margin:0;border-radius:18px}
   .setup-tile .setup-icon {width:32px;height:32px}
-  .setup-tile :is(.setup-why,.setup-actions) {grid-column:1/-1}
+  .setup-tile :is(.setup-why,.setup-auto,.setup-actions) {grid-column:1/-1}
   .setup-tile .setup-actions {justify-content:flex-start;padding-top:6px}
   .setup-state {justify-content:flex-start}
   .setup-groups {grid-template-columns:minmax(0,1fr)}

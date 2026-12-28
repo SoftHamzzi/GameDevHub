@@ -13,6 +13,8 @@ summary {padding-block:11px}
 .card-head h2,.card-head h3,.group-toggle {font-size:15px}
 :is(.review-card,.tile-words,.doc-card,.unit-words,.flow,.track) b,.wall-words>:first-child,.rule-text {font-size:15px}
 .more-button {min-height:44px}
+.library>.app-version {display:none}
+.sheet>.app-version {padding-inline:4px;font-size:13px}
 .taste-text>q,.taste-words,.doc-markdown {font-size:16px}
 .doc-table table,pre {font-size:14px}
 .chrome-main {height:52px}
@@ -21,7 +23,7 @@ summary {padding-block:11px}
 .search {border-radius:22px}
 .segmented>button {min-height:42px;padding-inline:12px}
 .chrome-sub .segmented>button {min-width:44px;min-height:44px}
-.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*,.page-links>*,.page-head>*,.unsent>*,.actions>*,.doc-markdown>*) {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+.link:is(.card-head *,.stack>*,.legend *,h3>*,.inspector-section>*,.files>*,.page-links>*,.page-head>*,.unsent>*,.actions>*,.doc-markdown>*,.app-version>*) {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .row {min-height:46px}
 .pick,.rank {min-height:48px}
 .legend>* {min-height:44px;padding-inline:9px}

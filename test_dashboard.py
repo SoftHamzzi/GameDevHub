@@ -159,7 +159,8 @@ class ConfigTests(ProjectCase):
         second.mkdir()
         settings.add(second)
         settings.write(phone_access=True)
-        self.assertEqual(settings.read(), {'projects': [self.folder.as_posix(), second.as_posix()], 'phone_access': True, 'phone_port': None})
+        self.assertEqual(settings.read(), {'projects': [self.folder.as_posix(), second.as_posix()], 'phone_access': True, 'phone_port': None,
+                                           'auto_update': True, 'update_checked': 0, 'update_latest': None})
         settings.remove(first.key)
         self.assertEqual((settings.folder(), settings.folder(first.key)), (second.as_posix(), None))
         with self.assertRaises(ConfigError):

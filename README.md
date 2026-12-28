@@ -6,7 +6,7 @@
 
 **See what your game project is waiting on, in one page.**
 
-A local dashboard for a game made with AI agents: the questions for you, what failed, what to check by hand and what is being built.<br>
+A local dashboard for a game made with AI agents: what you can choose now, the questions for you, what to play and what is being built.<br>
 It runs on your own computer. No account, no upload, no telemetry. Free under AGPL-3.0.
 
 [![Latest release](https://img.shields.io/github/v/release/SoftHamzzi/GameDevHub)](https://github.com/SoftHamzzi/GameDevHub/releases/latest)
@@ -16,19 +16,19 @@ It runs on your own computer. No account, no upload, no telemetry. Free under AG
 
 **English** · [한국어](README.ko.md)
 
-[Start](#start) · [Pages](#pages) · [Phone and tablet](#use-it-as-an-app) · [Setup](#tell-it-where-things-are) · [Taste log](#taste-log) · [Changelog](CHANGELOG.md)
+[Start](#start) · [Pages](#pages) · [Phone and tablet](#use-it-as-an-app) · [Setup](#set-up-and-update) · [Folders](#tell-it-where-things-are) · [Taste log](#taste-log) · [Changelog](CHANGELOG.md)
 
-![The overview: questions for you, failed work, failed checklist rows, checks to make by hand and release goals](docs/screenshots/overview.png)
+![Today: four pictures and sounds to choose from, three counts and the way to release](docs/screenshots/overview.png)
 
 </div>
 
-- Works with Unreal, Unity and Godot projects. Nothing is installed into the project and your documents are never changed.
+- Works with Unreal, Unity and Godot projects. Your documents are never changed. Files go into the project only when you press **Set up** or **Apply** on the [Setup page](#set-up-and-update).
 - Needs Python 3.11 or later and a browser. No packages to install.
 - Shows [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) and other local tools inside the same page.
 - Installs as an app on this computer, a phone or a tablet, [see below](#use-it-as-an-app).
 - In English, Korean, Japanese and Chinese. It follows your browser's language, and the settings can choose another. Your documents stay in the language they are written in.
 
-> Looking for the installer that sets up agents, skills and rules (`setup.py`, `BOOTSTRAP.md`)? It moved to [GameDevKit](https://github.com/SoftHamzzi/GameDevKit).
+> New to working with AI agents? Open your project here, then its [Setup page](#set-up-and-update): it adds the roles, rules and document templates from [GameDevKit](https://github.com/SoftHamzzi/GameDevKit).
 
 ## Start
 
@@ -44,31 +44,62 @@ The server keeps running in the background, so the next start is immediate. Stop
 
 ## Pages
 
-Everything is read from the documents and code already in your project. The first page is at the top of this file.
+Everything is read from the documents and code already in your project. Each page answers one question with pictures; press anything to see the rest. The **?** at the top right explains the page you are on.
+
+### Today
+
+The picture at the top of this file: what you can choose now from [GameAssetHub](#gameassethub-and-other-tools), the questions waiting for you, what to play or look at, what is being made, and the way to release.
 
 ### Design and plans
 
-Every plan with its status and check results. Open one to read it beside the list.
+Each document is a card with its first picture and how much of its checklist has passed. What is under way comes first; finished and shelved plans are folded. A dense table is one button away.
 
-![The plan list with result bars and one plan open in the details panel](docs/screenshots/documents.png)
+![Plan cards with pictures and progress rings](docs/screenshots/documents.png)
 
-### Work units
+A document opens with its picture and a summary. Long sections and big tables stay folded until you open them.
 
-What is being written, under review, passed or landed, and the files each unit holds.
+![One plan open: its picture, its progress and its text](docs/screenshots/reading.png)
 
-![Work units in columns with one unit open](docs/screenshots/units.png)
+### Work
+
+Where each piece of work stands: being made, being fixed, passed, or waiting for the next build. Press a step to see its work, and a card for its files and checks.
+
+![The four steps with counts and the work in the chosen step](docs/screenshots/units.png)
 
 ### Code map
 
-Modules and what includes what, drawn from the source.
+Under **More**. Modules and what includes what, drawn from the source.
 
 ![The module graph with one module selected, in the dark theme](docs/screenshots/code-map.png)
 
 ### Agents
 
-Who does which step, with each role's model, tools and instructions.
+Under **More**. Who does which step. Press a role to see what it may do; the whole permission table is behind its own button.
 
-![Agent roles and the pipeline they work in](docs/screenshots/agents.png)
+![The steps of the work and every role with its icon](docs/screenshots/agents.png)
+
+## Set up and update
+
+![The Setup page: four tiles, each with its state and one button](docs/screenshots/setup.png)
+
+The **Setup** page keeps four things up to date, each with its state and one button:
+
+- **Project setup:** the roles, rules, workflow, document templates and tools your AI agents follow, from [GameDevKit](https://github.com/SoftHamzzi/GameDevKit). It finds your engine and AI tool by itself.
+- **GameDevHub:** this program.
+- **GameAssetHub:** the tool for looking at models, pictures and sounds.
+- **ArtHarness** (optional): a skill that helps your AI learn your taste in art and keep to it, from [ArtHarness](https://github.com/SoftHamzzi/ArtHarness). It is a trial: whether it helps has not been measured yet. It has its own licence, AGPL-3.0-only; what you make with it is yours. It goes into the skill folders your AI tools use (`.omp/skills`, `.claude/skills`, `.agents/skills`), and deleting its `art-direction` folder there removes it.
+
+You see what would change before anything is written. Files you changed stay as they are, and when you and the new version both changed a file, you choose with the difference in front of you. The last change can be taken back, for the project setup and for ArtHarness each.
+
+- The page asks GitHub for new versions when you open it on this computer or press a button on it, and at no other time. It sends nothing about your project.
+- It downloads only released versions from these four repositories. GameDevKit's scripts then compare and write the files on this computer. The record of what it wrote and the files as they were are kept in your own folder, `~/.gamedevhub`.
+- Changes are made on this computer only. Another device sees the states.
+- GameDevHub updates itself when it was cloned with Git and nothing in its folder was changed. The new version is downloaded into a folder of its own and must start there before it takes the old one's place. Otherwise the page says why and links the new version.
+- Git must be installed for this page.
+
+### Trust
+
+A project you add is only shown. Its settings can name programs, addresses on this computer and other folders; none of them is used, and nothing is written, until you press **Trust this project** on the Setup page of this computer or run `python server.py --trust <project folder>`. Both list what you allow, with the names, paths and commands the project brings for your AI tool (`.hub/values.json`). The answer is kept in your own folder, never in the project, and a program or value that changed, or a new name in the settings, asks again. A program's folder must hold the files themselves: one with a link in it, or reached through a link, is refused.
 
 ## Use it as an app
 
@@ -78,7 +109,7 @@ Who does which step, with each role's model, tools and instructions.
 
 ![The phone screens](docs/screenshots/phone.png)
 
-![The overview on a tablet](docs/screenshots/tablet.png)
+![Today on a tablet](docs/screenshots/tablet.png)
 
 1. Install [Tailscale](https://tailscale.com/download) on this computer and on the phone, and sign in to both with the same account. It connects your own devices privately and is free for personal use.
 2. Open settings on the computer's page and press **Use on a phone**, then **Turn on phone access**. The page shows what it will add before you press.
@@ -88,7 +119,7 @@ Who does which step, with each role's model, tools and instructions.
 ![Setting up the phone](docs/screenshots/phone-setup.png)
 
 - The computer must be on with GameDevHub running. Otherwise the app says that it cannot reach the computer.
-- Only devices in your Tailscale network can open the address, and it is never opened to the internet. Everyone in that network can read the project's documents, code and taste log. Changes, settings and starting tools stay on the computer.
+- Only devices in your Tailscale network can open the address, and it is never opened to the internet. Everyone in that network can read the project's documents, code and taste log. Changes, settings and starting tools stay on the computer; a phone sees what the computer saw last. Only the computer asks Tailscale whether an address is still yours, about twice a minute; without an answer for five minutes the phone is shut out.
 - An HTTPS address needs a certificate, and certificates are listed publicly, so your computer's Tailscale name becomes visible there. Its contents do not.
 - If Tailscale asks you to allow HTTPS once for your network, the page shows the link.
 - **Turn off phone access** removes only the address this page added.
@@ -154,9 +185,9 @@ With `server`, the page has a button that starts the hub and shows it in place. 
 
 The page shows only the hub of the open project. GameAssetHub 1.2 and older do not say which project they show, so update them or write their address in `url`.
 
-The asset hub can notify a phone, tablet or computer of new review requests. The settings here, the toolbar above the hub and the hub's card on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
+The asset hub can notify a phone, tablet or computer of new review requests. The settings here, the toolbar above the hub and the asset hub's page on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
 
-`server` names a program that runs on your computer when you press the button. Open only projects you trust.
+`server` names a program that runs on your computer when you press the button, once you [trust the project](#trust). The Setup page connects only the copy in your own folder to your AI tool, never the one `server` names: an AI tool would run a changed program without asking. To use your own copy, leave `server` out.
 
 Other tools that run on this computer can have a tab too, as long as they allow being shown in a frame:
 
@@ -174,7 +205,7 @@ If you keep a log of what you liked and why (answers to your agents' questions, 
 "taste": {"tool": "C:/Notes/taste.py"}
 ```
 
-`tool` is your own Python program. It alone reads and writes the log; the dashboard keeps no copy. It runs in the project folder when you open the page, so add only projects you trust. It must understand these arguments, print UTF-8, and exit with a message on the error output when it refuses:
+`tool` is your own Python program. It alone reads and writes the log; the dashboard keeps no copy. It runs in the project folder when you open the page, once you [trust the project](#trust). Give it a folder of its own and keep the log outside that folder: a file that changes beside a program asks for your trust again. It must understand these arguments, print UTF-8, and exit with a message on the error output when it refuses:
 
 | Arguments | What it does |
 | --- | --- |
@@ -189,11 +220,11 @@ If you keep a log of what you liked and why (answers to your agents' questions, 
 ## Develop
 
 ```sh
-python -B -m unittest test_dashboard test_phone
+python -B -m unittest test_dashboard test_phone test_reviews test_kit test_trust
 ```
 
 The touch layout is tested in a real browser when `GAMEDEVHUB_BROWSER_TESTS=1` is set and Playwright with Chromium is installed.
 
-Your project list is kept in `~/.gamedevhub/settings.json`; set `GAMEDEVHUB_HOME` to use another folder.
+Your project list, what you trust and what the Setup page needs for updates and undo are kept in `~/.gamedevhub`; set `GAMEDEVHUB_HOME` to use another folder.
 
 [AGPL-3.0](LICENSE)

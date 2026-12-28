@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.2.0] - 2026-12-27
+
+The pages show less at once: a picture or shape first, a number second, a sentence last. Everything else opens with one press.
+
+- **Today** replaces the overview. It shows the reviews that wait in [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) as picture and sound cards that open there, three counts (questions for you, things to play or look at, work under way) and the way to release with the current stretch marked.
+- Plans and design documents are cards with their first picture, or a coloured tile for their subject, and a ring for the checklist. What is under way comes first; finished and shelved plans are folded. The table is the second view. The board view is gone.
+- An open document starts with its picture and a summary. Long sections and big tables are folded, and pictures a document shows or links appear in place.
+- **Work** (before: Work units) shows the four steps with counts and the work in the chosen step, named by what its plan says.
+- **Agents** shows each step and role with an icon. A role opens with what it may do; the permission table is behind a button.
+- **Taste** is a wall of pictures and short quotes, 24 at a time, with its filters behind one button.
+- The code map, the agents and Setup are under **More**. The source documents moved to the plans page.
+- The details panel stays closed until you press something. The **?** button explains the page you are on.
+- A page with many pictures no longer loses some of them while the PC is busy.
+- New **Setup** page: set up a project for AI agents and keep it up to date. It installs the roles, rules, workflow, document templates and tools of [GameDevKit](https://github.com/SoftHamzzi/GameDevKit) 1.1, shows what would change before it writes, leaves the files you changed alone, asks when both sides changed one, and can take the last change back. Projects set up with GameDevKit 1.0.0 are recognised.
+- The same page shows whether a newer GameDevHub or GameAssetHub is out and updates them with one button. It asks GitHub only when you open it or press **Check for updates**. This needs Git.
+- Setup can also add [ArtHarness](https://github.com/SoftHamzzi/ArtHarness), an optional skill that helps your AI learn your taste in art. It is a trial, whether it helps has not been measured, and it has its own licence, AGPL-3.0-only.
+- **Trust:** a project is only shown until you say on the Setup page of this computer, or with `--trust`, that you trust it. Before that nothing its settings name is started, opened or asked, and nothing is written. The question also lists the names, paths and commands the project brings for your AI tool. A program or value that changed asks again, also after **Undo**, and a program's folder that has a link in it, or that is reached through one, is refused.
+- Only the GameAssetHub in your own folder is connected to your AI tool. If the project's settings name another one, GameDevHub still opens it, and Setup says that it is not connected and how to use your own copy. A connection to another one that is already there is left alone and named. **Undo** does not bring one back, and says so.
+- A picture or sound that has become a link since it was found, or whose folder has, is not opened. A `root` that leads through a link is refused before anything else in the settings is read.
+- **After this update:** open the Setup page once for each project that names a taste tool, an asset hub or another tool, and answer that question. Until then those pages are missing.
+- A release is downloaded into a folder of its own, at exactly the commit its tag names, and checked there before it takes the old one's place.
+- GameAssetHub is kept in your own folder, one copy for all your projects, and no longer inside the project.
+- A phone or tablet sees what the PC saw last. Opening a page there no longer starts a program or makes the PC ask anything of the tools or of Tailscale: the PC asks by itself while phone access is on, and without an answer for five minutes the phone is shut out.
+
 ## [1.1.0] - 2026-12-24
 
 - The settings, the asset hub's page and its card on a phone show whether [GameAssetHub](https://github.com/SoftHamzzi/GameAssetHub) notifies your devices of new review requests, and on how many. Press it to open the switch in the asset hub. Needs GameAssetHub 1.4 or later.

@@ -18,7 +18,7 @@ It runs on your own computer. No account, no upload, no telemetry. Free under AG
 
 [Start](#start) · [Pages](#pages) · [Phone and tablet](#use-it-as-an-app) · [Setup](#set-up-and-update) · [Folders](#tell-it-where-things-are) · [Taste log](#taste-log) · [Changelog](CHANGELOG.md)
 
-![Today: four pictures and sounds to choose from, three counts and the way to release](docs/screenshots/overview.png)
+![Today: two questions, two pictures to choose from and three counts](docs/screenshots/overview.png)
 
 </div>
 
@@ -195,6 +195,8 @@ The page shows only the hub of the open project. GameAssetHub 1.6 or later is ne
 ### Questions in words
 
 An AI can ask you to decide something that is not a picture, such as a rule or a price. You find it in the **Questions** section of **Today** and in the **Questions** page of the menu, apart from the reviews of the plugins. Press a card to read it and pick an option or answer in your own words.
+
+![One question open, with its options and the two buttons](docs/screenshots/questions.png)
 
 - **Send now or later.** **Save answer** keeps it; you can change it, save more of them and send them all at once. **Save and send now** sends it straight away. What you sent stays there to look up.
 - The answer goes back to the AI session that asked.

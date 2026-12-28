@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.0] - 2026-12-28
+
+- **Questions in words on Today.** An AI can now ask you something in words, and **Choose now** shows it beside the picture reviews: its subject, its title and how many options it has. Questions asked together are one card that says how many are left. Press a card to answer it in GameAssetHub. Needs GameAssetHub 1.5 or later; an older one shows its picture reviews as before.
+- A card says **Draft saved** while an answer you began waits there, and **Withdrawn by the AI** when the AI took a question back that you had begun to answer.
+- **An answer that was not sent no longer disappears.** One line under the cards says how many there are, and its link opens the place where you choose where to send them. An answer that waits for the rest of its group is not counted.
+- The number on **Today** and in the browser's title is now the number of cards under **Choose now**. Questions written in your documents keep their own tile and are no longer added to it.
+- **The dashboard updates itself.** While **Automatic updates** is on, it asks GitHub once a day whether there is a newer GameDevHub, takes it as the **Update** button does, and starts again at the same address. It never changes project files. It is on unless you switch it off on the **Setup** page.
+- The running version stands at the foot of the side bar, on a phone under **More**, with a mark while a newer one is out.
+
+**When you update:** to be asked in words, update GameAssetHub too and then start your AI sessions again. A session that was open before runs the old tools.
+
 ## [1.2.0] - 2026-12-27
 
 The pages show less at once: a picture or shape first, a number second, a sentence last. Everything else opens with one press.
@@ -14,7 +25,7 @@ The pages show less at once: a picture or shape first, a number second, a senten
 - The details panel stays closed until you press something. The **?** button explains the page you are on.
 - A page with many pictures no longer loses some of them while the PC is busy.
 - New **Setup** page: set up a project for AI agents and keep it up to date. It installs the roles, rules, workflow, document templates and tools of [GameDevKit](https://github.com/SoftHamzzi/GameDevKit) 1.1, shows what would change before it writes, leaves the files you changed alone, asks when both sides changed one, and can take the last change back. Projects set up with GameDevKit 1.0.0 are recognised.
-- The same page shows whether a newer GameDevHub or GameAssetHub is out and updates them with one button. It asks GitHub only when you open it or press **Check for updates**. This needs Git.
+- The same page shows whether a newer GameDevHub or GameAssetHub is out and updates them with one button. It asks GitHub when you open it on this computer or press a button on it. This needs Git.
 - Setup can also add [ArtHarness](https://github.com/SoftHamzzi/ArtHarness), an optional skill that helps your AI learn your taste in art. It is a trial, whether it helps has not been measured, and it has its own licence, AGPL-3.0-only.
 - **Trust:** a project is only shown until you say on the Setup page of this computer, or with `--trust`, that you trust it. Before that nothing its settings name is started, opened or asked, and nothing is written. The question also lists the names, paths and commands the project brings for your AI tool. A program or value that changed asks again, also after **Undo**, and a program's folder that has a link in it, or that is reached through one, is refused.
 - Only the GameAssetHub in your own folder is connected to your AI tool. If the project's settings name another one, GameDevHub still opens it, and Setup says that it is not connected and how to use your own copy. A connection to another one that is already there is left alone and named. **Undo** does not bring one back, and says so.

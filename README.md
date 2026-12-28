@@ -48,7 +48,9 @@ Everything is read from the documents and code already in your project. Each pag
 
 ### Today
 
-The picture at the top of this file: what you can choose now from [GameAssetHub](#gameassethub-and-other-tools), the questions waiting for you, what to play or look at, what is being made, and the way to release.
+The picture at the top of this file: what you can choose or answer now from [GameAssetHub](#gameassethub-and-other-tools), the questions waiting for you in your documents, what to play or look at, what is being made, and the way to release.
+
+**Choose now** holds the pictures and sounds an AI wants you to judge and the [questions it asks in words](#questions-in-words). Questions asked together are one card that says how many are left. The number on **Today** and in the browser's title counts these cards. One line appears when an answer you gave was not sent.
 
 ### Design and plans
 
@@ -186,7 +188,18 @@ With `server`, the page has a button that starts the hub and shows it in place. 
 
 The page shows only the hub of the open project. GameAssetHub 1.2 and older do not say which project they show, so update them or write their address in `url`.
 
-The asset hub can notify a phone, tablet or computer of new review requests. The settings here, the toolbar above the hub and the asset hub's page on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
+### Questions in words
+
+An AI can ask you to decide something that is not a picture, such as a rule or a price. You see it under **Choose now** on **Today**; press the card to read it and answer in the asset hub, by picking an option or in your own words. The answer goes back to the AI session that asked. On a phone the card opens the asset hub at its own address, and it is shown there only when the asset hub lets the phone in.
+
+- **It needs GameAssetHub 1.5 or later**, connected to your AI tool. An older one shows its picture reviews as before.
+- **After updating GameAssetHub, start your AI sessions again.** A session that was open before runs the old tools and cannot ask.
+- **If you use a language you added to GameAssetHub yourself**, fill in its new texts there. Until then it shows your system language.
+- **For the AI:** the MCP tool `ask_questions` asks 1–8 questions at once and `withdraw_question` takes one back. [What they take](https://github.com/SoftHamzzi/GameAssetHub#connect-over-mcp). Tell your AI in its instructions to use them, or it will go on asking in the chat.
+
+### Notifications and other tools
+
+The asset hub can notify a phone, tablet or computer of new review requests and questions. The settings here, the toolbar above the hub and the asset hub's page on a phone show whether that is on, and pressing it opens the switch in the hub. The dashboard itself sends no notifications. This needs GameAssetHub 1.4 or later.
 
 `server` names a program that runs on your computer when you press the button, once you [trust the project](#trust). The Setup page connects only the copy in your own folder to your AI tool, never the one `server` names: an AI tool would run a changed program without asking. To use your own copy, leave `server` out.
 

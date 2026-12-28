@@ -132,6 +132,11 @@ class Door:
         self.lock = threading.Lock()
         self.known = {}, float('-inf')
 
+    @property
+    def names(self):
+        """What this PC is called in the private network."""
+        return {urlsplit(address).hostname for address in self.known[0]}
+
     def private(self, address):
         found, confirmed_at = self.known
         return address in found and time.monotonic() - confirmed_at < self.TRUST

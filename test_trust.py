@@ -178,7 +178,8 @@ class StrangerTests(StrangerCase):
         there = Listener()
         here = Listener(sends_to=there.url + '/secret')
         with serving(there.server), serving(here.server):
-            programs.local_page(here.url, 'http://127.0.0.1:4174')
+            # It runs, and no link leads to where it would send the browser.
+            self.assertEqual(programs.local_page(here.url, 'http://127.0.0.1:4174'), {'url': None, 'page': None, 'embeddable': False})
             with self.assertRaises(OSError):
                 programs.fetch(here.url, timeout=2)
         self.assertEqual((here.asked, there.asked), (['/', '/'], []))

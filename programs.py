@@ -51,10 +51,21 @@ def local_page(url, origin):
             return None
         # Where the page really is, so a frame can move inside it without loading it again.
         page = urljoin(url, answer.headers.get('Location', '')) if 300 <= answer.code < 400 else url
+        if urlsplit(page)[:2] != urlsplit(url)[:2]:
+            # It sends the browser to another program. The dashboard does not go there, and offers no link that would.
+            return dict(url=None, page=None, embeddable=False)
         allowed = re.search(r'frame-ancestors([^;]*)', answer.headers.get('Content-Security-Policy', ''))
-        embeddable = answer.code < 400 and urlsplit(page)[:2] == urlsplit(url)[:2] and (
+        embeddable = answer.code < 400 and (
             bool({'*', origin, origin.rpartition(':')[0] + ':*'} & set(allowed[1].split())) if allowed else 'X-Frame-Options' not in answer.headers)
     return dict(url=url, page=page if embeddable else url, embeddable=embeddable)
+
+
+def private_page(address, page, names):
+    """The page at the address a program gives to other devices. None unless that is HTTPS at one of this PC's `names`."""
+    found = urlsplit(address if isinstance(address, str) else '')
+    if found.scheme != 'https' or found.hostname not in names:
+        return None
+    return f"https://{found.hostname}{f':{found.port}' if found.port not in (None, 443) else ''}{page}"
 
 
 def free_port(ports):

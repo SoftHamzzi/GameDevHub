@@ -15,7 +15,7 @@ import time
 from urllib.parse import urlsplit
 
 from hub_i18n import msg
-from programs import LOOPBACK, ToolError, fetch, free_port, local_page, number, start
+from programs import LOOPBACK, ToolError, fetch, free_port, local_page, number, private_page, start
 import trust
 
 
@@ -104,14 +104,15 @@ class Plugin:
     def state(self, project, host):
         """The hub as this PC sees it."""
         url = self.running(project)
-        version = self.version(url) if url else None
-        return dict(this_pc=True, running=local_page(url + self.page, f'http://{host}') if url else None, version=version, too_old=bool(url) and not self.works(version),
+        version, page = (self.version(url), local_page(url + self.page, f'http://{host}')) if url else (None, None)
+        return dict(this_pc=True, running=page, version=version, too_old=bool(url) and not self.works(version),
                     oldest=self.oldest, can_start=self.files(project)[0] is not None, command=subprocess.list2cmdline(['python', *self.command(project, host)]),
-                    notifications=self.notifications(url, url + self.page) if url else None)
+                    notifications=self.notifications(url, page['url']) if page and page['url'] else None)
 
-    def from_afar(self, project, port):
+    def from_afar(self, project, door):
         """The hub as another device sees it. It lets devices in through one approved address, so only it can name that.
-        `frames` says whether it lets the dashboard at this port show its page there."""
+        It counts at a private name of this PC, as the dashboard's own `door` (phone.py) knows it. `frames` says whether
+        the hub lets the dashboard behind that door show its page there."""
         url, address, frames = self.running(project), None, False
         version = self.version(url) if url else None
         if url and self.works(version):
@@ -120,9 +121,10 @@ class Plugin:
                 with fetch(url + '/api/phone', timeout=15) as response:
                     access = json.loads(response.read(65536))
                 if access['state'] == 'on':  # In any other state the address is only a proposal.
-                    address = access['address'] + self.page
-                    page = local_page(url + self.page, f'http://{LOOPBACK}:{port}')
-                    frames = bool(page and page['embeddable'])
+                    page = local_page(url + self.page, f'http://{LOOPBACK}:{door.port}')
+                    if not page or page['url']:
+                        address = private_page(access['address'], self.page, door.names)
+                        frames = bool(address and page and page['embeddable'])
             except (OSError, ValueError, LookupError, TypeError):
                 pass  # It has no phone access.
         return dict(this_pc=False, running=bool(url), version=version, too_old=bool(url) and not self.works(version), oldest=self.oldest,

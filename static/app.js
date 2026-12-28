@@ -539,7 +539,12 @@ function syncTools() {
   }
 }
 /** The address of what a view shows: its program's page, or the part of that page which is the view's own. */
-const partOf = ({ of }, page) => of ? `${page}?${new URLSearchParams({ of })}` : page;
+function partOf({ of: part }, page) {
+  if (!part) return page;
+  const address = new URL(page);
+  address.searchParams.set('of', part);
+  return address.href;
+}
 /** The page this view can show in here, or null. From another device that is only the dashboard's own, at its private address. */
 function framed({ own, program: { status } }) {
   if (status.too_old) return null;
@@ -583,9 +588,10 @@ function awayLines(id) {
       : [p(t('tool_no_address', { name })), p(program.plugin ? t('hub_needs_phone_access', { name }) : t('tool_needs_serve'), 'muted')];
 }
 // The hub starts in this page's language and colors with its side columns closed. Its saved settings stay as they are.
-function hubAddress({ of }, page) {
-  const theme = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  return `${page}?${new URLSearchParams({ ...of && { of }, lang: language, theme, folders: 0, details: 0 })}`;
+function hubAddress(tool, page) {
+  const theme = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), address = new URL(partOf(tool, page));
+  for (const [name, value] of Object.entries({ lang: language, theme, folders: 0, details: 0 })) address.searchParams.set(name, value);
+  return address.href;
 }
 function drawTool(id) {
   const tool = tools.get(id), { pane, program: { id: program, status, starting } } = tool, name = say(tool.program.name);
@@ -606,7 +612,7 @@ function drawTool(id) {
   const [title, ...lines] = !status.this_pc ? [name, ...awayLines(id)]
     : status.too_old ? [name, p(t('plugin_old', { name, version: status.oldest })), div('actions', button(t('open_setup'), 'tab', 'setup', 'primary'))]
     : page ? [t('tool_not_embeddable', { name }), p(t('tool_not_embeddable_text')),
-      div('actions', el('a', { href: partOf(tool, page.url), target: '_blank', rel: 'noopener noreferrer' }, t('open_in_browser'))),
+      page.url && div('actions', el('a', { href: partOf(tool, page.url), target: '_blank', rel: 'noopener noreferrer' }, t('open_in_browser'))),
       command && p(t('hub_restart_with')), command]
       : status.can_start ? [t('tool_is_off', { name }), p(t('hub_can_start')),
         div('actions', button(starting ? t('tool_starting') : t('start_tool', { name }), 'start-plugin', program, 'primary', { disabled: starting ? '' : null })),

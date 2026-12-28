@@ -22,6 +22,7 @@ import zlib
 sys.dont_write_bytecode = True
 from hub_i18n import msg
 import phone
+import plugins
 import server
 from server import MapServer
 from test_dashboard import ServerCase, asset_hub, asset_hub_at, serving
@@ -276,15 +277,26 @@ class PhonePageTests(PhoneCase):
                 self.assertEqual(self.request(running, 'GET', route, **{**AFAR, 'Host': f'{NAME}:8444'}),
                                  (200, {'this_pc': False, 'running': True, 'version': '1.6.0', 'too_old': False, 'oldest': '1.6.0', 'address': address, 'frames': False, 'notifications': None}))
         with asset_hub_at():
-            self.assertEqual(asset_hub().from_afar(self.trusted(), 4174),
+            self.assertEqual(asset_hub().from_afar(self.trusted(), phone.Door(4174)),
                              {'this_pc': False, 'running': False, 'version': None, 'too_old': False, 'oldest': '1.6.0', 'address': None, 'frames': False, 'notifications': None})
+
+    def test_only_a_private_address_of_this_pc_is_offered_on_a_phone(self):
+        config, project, door = self.put('hub_config.json', {}), self.trusted(), phone.Door(4174)
+        door.known = {f'https://{NAME}': 443}, 0
+        for address, offered in ((f'https://{NAME}', f'https://{NAME}/assethub/'), (f'https://{NAME.upper()}:8443/?a=b#c', f'https://{NAME}:8443/assethub/'),
+                                 ('', None), (None, None), ('/there', None), (f'//{NAME}', None), (f'http://{NAME}', None), ('javascript:alert(1)', None),
+                                 ('https://example.com', None), (f'https://{NAME}.example.com', None), (f'https://{NAME}@example.com', None), (f'https://{NAME}:port', None)):
+            with self.subTest(address=address), self.hub(config, phone={'state': 'on', 'address': address}, ancestors='http://127.0.0.1:4174'):
+                found = asset_hub().from_afar(project, door)
+                self.assertEqual((found['running'], found['address'], found['frames']), (True, offered, bool(offered)))
 
     def test_questions_open_in_the_dashboard_on_a_phone_when_the_asset_hub_allows_it(self):
         config, access = self.put('hub_config.json', {}), {'state': 'on', 'address': f'https://{NAME}:8443'}
-        project = self.trusted()
+        project, door = self.trusted(), phone.Door(4174)
+        door.known = {f'https://{NAME}': 443}, 0
         for version, ancestors, frames in (('1.6.0', 'http://127.0.0.1:4174', True), ('1.5.0', 'http://127.0.0.1:4174', False), ('1.6.0', "'none'", False), (None, 'http://127.0.0.1:4174', False)):
             with self.subTest(version=version, ancestors=ancestors), self.hub(config, phone=access, version=version, ancestors=ancestors):
-                found = asset_hub().from_afar(project, 4174)
+                found = asset_hub().from_afar(project, door)
                 self.assertEqual((found['frames'], found['too_old'], bool(found['address'])), (frames, version != '1.6.0', version == '1.6.0'))
         self.settings.write(phone_access=True)
         with serving(MapServer(0, self.settings)) as running:
@@ -731,6 +743,23 @@ class TouchTests(PhoneCase):
                 self.assertEqual(link.get_attribute('href'), place)
                 self.assertNotIn('false', page.locator('#tool').inner_text())
                 self.assertEqual(self.problems, [])
+
+    def test_a_hub_whose_page_leads_elsewhere_gets_no_link(self):
+        config = self.put('hub_config.json', {})
+        self.trusted()
+        waits = dict(asset_id='horn', name='Horn', inbox_state='waiting', request_files=[])
+        refused = {'url': None, 'page': None, 'embeddable': False}
+        with self.hub(config, queue={'items': [waits]}, notifications={'available': True, 'key': 'public', 'devices': []}) as hub, patch.object(plugins, 'local_page', return_value=refused):
+            page = self.browser.new_context(locale='ko-KR').new_page()
+            self.addCleanup(page.context.close)
+            problems = []
+            page.on('pageerror', lambda error: problems.append(str(error)))
+            page.set_default_timeout(15000)
+            page.goto(f'http://127.0.0.1:{self.server.server_port}/')
+            page.locator('#panel .review-card', has_text='Horn').click()
+            page.get_by_text('이 화면에 넣을 수 없습니다').wait_for()
+            self.assertEqual((page.locator(f'a[href*="{hub.rpartition(":")[2]}"], a[href*="null"], #tool a, iframe').count(), problems), (0, []))
+            self.assertNotRegex(page.locator('#tool').inner_text(), 'false|null')
 
     def test_a_pc_window_keeps_its_layout(self):
         page = self.open(viewport={'width': 1280, 'height': 800}, is_mobile=False, has_touch=False, device_scale_factor=1)

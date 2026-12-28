@@ -262,7 +262,7 @@ class MapServer(ThreadingHTTPServer):
         elif at == 'reviews':
             answer = self.review_view(project, host is None)
         elif plugin := plugins.PLUGINS.get(at):
-            answer = plugin.state(project, host) if host else plugin.from_afar(project, self.server_port)
+            answer = plugin.state(project, host) if host else plugin.from_afar(project, self.door)
         else:
             url = project.tools[int(at.removeprefix('tool-'))]['url']
             running = local_page(url, f'http://{host or LOOPBACK}')
@@ -417,7 +417,7 @@ class MapServer(ThreadingHTTPServer):
         inboxes = plugins.inboxes(project)
         for plugin in {plugin.id: plugin for _, plugin, _ in inboxes}.values():
             url = plugin.running(project)
-            if url and (plugin.from_afar(project, self.server_port)['address'] if afar else plugin.works(plugin.version(url))):
+            if url and (plugin.from_afar(project, self.door)['address'] if afar else plugin.works(plugin.version(url))):
                 lists[plugin.id] = url, plugin.waiting(url)
         for view, plugin, questions in inboxes:
             section = dict(id=view, running=plugin.id in lists, items=[])

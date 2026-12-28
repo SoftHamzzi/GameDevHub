@@ -637,17 +637,18 @@ class ToolTests(ProjectCase):
 
     def test_the_dashboard_says_whether_the_hub_notifies_and_where_that_is_set(self):
         config = self.put('hub_config.json', {})
-        project = self.trusted()
+        project, door = self.trusted(), phone.Door(4174)
+        door.known = {'https://pc.example.ts.net': 443}, 0
         phone_on = {'state': 'on', 'address': 'https://pc.example.ts.net', 'approved': 'https://pc.example.ts.net'}
         # A device whose address was turned off is not told, so it does not count. Without a key none is. A hub without notifications answers 404.
         devices = [{'paused': False}, {'paused': True}, {'paused': False}]
         ready = {'available': True, 'key': 'public', 'devices': devices}
         for state, count in ((ready, 2), ({**ready, 'devices': []}, 0), ({**ready, 'key': None}, 0), ({**ready, 'available': False, 'key': None}, 0), (None, None)):
             with self.subTest(state), self.hub(config, phone=phone_on, notifications=state) as url:
-                for state, place in ((asset_hub().state(project, self.page), url), (asset_hub().from_afar(project, 4174), 'https://pc.example.ts.net')):
+                for state, place in ((asset_hub().state(project, self.page), url), (asset_hub().from_afar(project, door), 'https://pc.example.ts.net')):
                     self.assertEqual(state['notifications'], None if count is None else {'devices': count, 'address': place + '/assethub/#notifications'})
         with self.hub(config, phone={'state': 'ready'}, notifications=ready) as url:
-            self.assertIsNone(asset_hub().from_afar(project, 4174)['notifications'])
+            self.assertIsNone(asset_hub().from_afar(project, door)['notifications'])
         self.assertIsNone(asset_hub().state(project, self.page)['notifications'])
 
     def test_a_hub_without_a_settings_file_is_known_by_its_folder(self):

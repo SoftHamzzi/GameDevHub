@@ -48,7 +48,7 @@ Everything is read from the documents and code already in your project. Each pag
 
 ### Today
 
-The picture at the top of this file: what you can answer or choose now, the questions waiting for you in your documents, what to play or look at, what is being made, and the way to release.
+The picture at the top of this file shows its upper part. The page has what you can answer or choose now, the questions waiting for you in your documents, what to play or look at, what is being made, and the way to release.
 
 **Choose now** has a section for the [questions an AI asks in words](#questions-in-words) and one for each [plugin](#plugins-and-other-tools), such as the pictures and sounds that wait in GameAssetHub. Questions asked together are one card that says how many are left. The number on **Today** and in the browser's title counts these cards. One line appears when an answer you gave was not sent.
 

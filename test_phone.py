@@ -568,6 +568,34 @@ class TouchTests(PhoneCase):
             self.fits(page, f'{name} settings')
         self.assertEqual(self.problems, [])
 
+    def test_the_bar_is_shown_only_as_it_stays(self):
+        bar = '''() => [...document.querySelectorAll('#tabs>button,#more-button')].filter(node => node.checkVisibility({visibilityProperty: true}))
+          .map(node => (node.matches('[aria-selected=true],[data-on]') ? '*' : '')
+            + [...node.querySelectorAll('.label,.short')].filter(word => word.checkVisibility()).map(word => word.textContent).join(' '))'''
+        page = self.open()
+        final = page.evaluate(bar)
+        self.assertEqual(final, ['*오늘', '문서', '작업', '취향', '더보기'])
+        held = []
+        page.route('**/api/snapshot*', lambda route: held.append(route))
+        # What this device saw last is drawn while the project is still being read, also for a view kept under More.
+        for address, marked in (('', '*오늘'), ('#taste', '*취향'), ('#code', '*더보기')):
+            page.goto('about:blank')
+            page.goto(f'http://{NAME}/devhub/{address}')
+            self.until(page, "!document.body.hasAttribute('data-starting')")
+            self.assertEqual(page.evaluate(bar), [marked if marked[1:] == word.lstrip('*') else word.lstrip('*') for word in final], address)
+        # A device that has not seen the project yet shows no entry rather than a wrong one.
+        page.evaluate('localStorage.clear()')
+        page.goto('about:blank')
+        page.goto(f'http://{NAME}/devhub/')
+        self.until(page, "!document.body.hasAttribute('data-starting')")
+        self.assertEqual(page.evaluate(bar), [])
+        page.unroute('**/api/snapshot*')
+        for route in held[-1:]:
+            route.continue_()
+        page.locator('#panel .today').wait_for()
+        self.assertEqual(page.evaluate(bar), final)
+        self.assertEqual(self.problems, [])
+
     def test_every_language_fits_a_phone_and_a_pc(self):
         small = {'viewport': {'width': 390, 'height': 844}}
         desk = {'viewport': {'width': 1440, 'height': 900}, 'is_mobile': False, 'has_touch': False, 'device_scale_factor': 1}

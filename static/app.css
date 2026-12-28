@@ -40,6 +40,9 @@ button.primary:not(:disabled):hover {background:var(--accent);filter:brightness(
 button.quiet {background:transparent;border-color:transparent}
 input[type=checkbox] {accent-color:var(--accent);margin:0}
 [hidden] {display:none!important}
+/* The first picture is the finished one: nothing before the script has put the screen together, and no part of the
+   navigation before it is known what the project adds to it. */
+body[data-starting],.library[data-pending]>*,#project-button:has(>#project-name:empty) {visibility:hidden}
 svg {display:block}
 .hub-icon {width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .icon-button {display:inline-grid;place-items:center;flex:none;width:28px;height:28px;min-height:0;padding:0}

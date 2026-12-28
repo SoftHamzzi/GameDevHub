@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.1] - 2026-12-28
+
+- While a phone was still reading a project, the bar at the bottom showed seven entries of uneven width, two of them icons without a name. The bar now shows its final entries or none: a device remembers them from its last visit, and on a first visit they appear together once the project is read. The same holds for the list at the side of a tablet or a PC.
+- The page is no longer shown half built before its first screen is ready, with empty bars and an empty panel over the content.
+
 ## [2.0.0] - 2026-12-28
 
 **When you update:**

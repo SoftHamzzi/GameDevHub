@@ -117,6 +117,8 @@ let setup = { projects: [], this_pc: true }, current;
 let reviews = null;
 const inboxState = id => reviews?.inboxes.find(part => part.id === id) || { running: false, items: [] };
 let data, documents = new Map(), pending, noticeTimer, detailRequest = 0, readAt = 0;
+// What the project adds to the navigation, as last read: its name, its taste tool and its other tools.
+let nav = null;
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -257,13 +259,15 @@ async function refresh(force = false) {
       if (!changed) return;
       documents = new Map([...data.design_plan.design, ...data.design_plan.plans].map(doc => [doc.path, doc]));
       $('project-name').textContent = data.project;
-      syncTools();
+      setNavigation({ name: data.project, taste: data.taste, tools: data.tools });
+      memory.set(`nav:${current.key}`, JSON.stringify(nav));
       syncRail();
-      $('tab-taste').hidden = !data.taste;
       const unknown = new Set(inboxes().map(([, { program }]) => program).filter(({ status }) => !status));
       if (unknown.size) loadReviews();
       for (const { id } of unknown) syncTool(id);
       if (first && hasView(arrival.tab)) return selectTab(arrival.tab, { place: arrival });
+      // A tool's view that was opened from the remembered navigation has had nobody to ask until now.
+      if (first && views[state.tab].tool) syncTool(state.tab);
       if (!hasView(state.tab)) return selectTab('overview');
       // Rebuilding the search field would break off text that is still being composed.
       if (!$('toolbar').contains(document.activeElement)) renderToolbar();
@@ -275,6 +279,7 @@ async function refresh(force = false) {
       setConnection(() => t(lost), 'bad');
       if (data) touch.matches || showNotice(error.message, true);
       else {
+        showNavigation();
         $('project-name').textContent = current.name;
         setCover(() => empty(error.message, button(t('read_again'), 'refresh')));
       }
@@ -287,6 +292,7 @@ async function refresh(force = false) {
 }
 
 /* Projects: a switch loads the page again, so nothing of the last project stays on screen. */
+const wantedProject = () => new URLSearchParams(location.search).get('project') || memory.get('project');
 function openProject(key) {
   const address = key ? `?${new URLSearchParams({ project: key })}` : '';
   if (location.search === address) location.reload();
@@ -309,16 +315,18 @@ async function start() {
   try {
     setup = await api('/api/projects');
   } catch (error) {
+    showNavigation();
     setConnection(() => t('read_failed'), 'bad');
     return setCover(() => empty(error.message, button(t('connect_again'), 'refresh')));
   }
-  const wanted = new URLSearchParams(location.search).get('project') || memory.get('project');
-  current = setup.projects.find(item => item.key === wanted) || setup.projects[0];
+  current = setup.projects.find(item => item.key === wantedProject()) || setup.projects[0] || null;
+  $('project-name').textContent = current?.name || t('project');
   drawProjects();
   if (current) {
     memory.set('project', current.key);
     return refresh();
   }
+  showNavigation();
   setConnection(() => t('no_project'), 'warn');
   setCover(() => el('section', { class: 'card welcome' }, div('card-head', el('h2', {}, t('add_your_project'))),
     div('stack', p(t('welcome_text')), setup.this_pc ? addForm(t('project_folder')) : quiet(t('add_on_the_pc')))));
@@ -326,10 +334,12 @@ async function start() {
 
 const failedPlans = () => data.design_plan.plans.filter(plan => !plan.past && plan.checks.fail).sort((a, b) => b.checks.fail - a.checks.fail || byId(a.id, b.id));
 // A phone has room for four views. The rest are in the sheet named More.
-const besides = () => navigation().map(tab => tab.dataset.tab).filter(id => !['overview', 'docs', 'units', data.taste ? 'taste' : 'agents'].includes(id));
+const besides = () => navigation().map(tab => tab.dataset.tab).filter(id => !['overview', 'docs', 'units', nav?.taste ? 'taste' : 'agents'].includes(id));
+const markMore = () => $('more-button').toggleAttribute('data-on', !!$(`tab-${state.tab}`)?.hasAttribute('data-more'));
 function syncMore() {
   const rest = besides();
   for (const tab of navigation()) tab.toggleAttribute('data-more', rest.includes(tab.dataset.tab));
+  markMore();
   const entry = (name, text, action, value) => button([icon(name), text], action, value, 'sheet-row');
   const rows = plugin => rest.filter(id => !!views[id].plugin === plugin).map(id => entry(views[id].icon, say(views[id].title), 'tab', id)), hubs = rows(true);
   $('more').replaceChildren(...rows(false), ...hubs.length ? [el('h2', { class: 'caption' }, t('plugins')), ...hubs] : [], entry('help', t('about_this_view'), 'aside', ''),
@@ -341,7 +351,7 @@ const versionLine = () => [release.version && el('span', {}, release.version),
   release.newer && button(t('new_version'), 'tab', 'setup', 'link', { title: release.newer })].filter(Boolean);
 function drawVersion() {
   $('app-version').replaceChildren(...versionLine());
-  if (data) syncMore();
+  syncMore();
 }
 async function readHealth() {
   const health = await api('/api/health');
@@ -393,7 +403,7 @@ const views = {
   setup: { title: { id: 'setup_page' }, icon: 'install', quiet: true, host: 'setup-view', tools: () => [] },
 };
 // Only a project that names its taste tool has this view.
-const hasView = id => Object.hasOwn(views, id) && (id !== 'taste' || !data || data.taste);
+const hasView = id => Object.hasOwn(views, id) && (id !== 'taste' || !nav || nav.taste);
 const navigation = () => [...$('tabs').querySelectorAll('[role=tab]:not([hidden])')];
 function addTab(id, view) {
   if (view.quiet && !$('quiet-heading')) $('tabs').append(el('h2', { id: 'quiet-heading', role: 'presentation', 'data-msg': 'more' }, t('more')));
@@ -449,7 +459,7 @@ function selectTab(tab, { focus = false, step = false, place = {} } = {}) {
     button.tabIndex = selected ? 0 : -1;
     if (selected && focus) button.focus();
   }
-  $('more-button').toggleAttribute('data-on', !!$(`tab-${tab}`).hasAttribute('data-more'));
+  markMore();
   if (tab === 'code') {
     graph.module = detail?.kind === 'module' ? detail.value : '';
     if (!graph.module) state.around = false;
@@ -518,9 +528,21 @@ for (const sheet of document.querySelectorAll('[popover]')) sheet.addEventListen
   } else if (history.state?.sheet === sheet.id) history.back();
 });
 
+/* The navigation is shown only when its entries, and which of them a phone keeps under More, will not change. */
+function showNavigation() {
+  syncMore();
+  document.querySelector('.library').removeAttribute('data-pending');
+}
+function setNavigation(known) {
+  nav = known;
+  syncTools(known.tools);
+  $('tab-taste').hidden = !known.taste;
+  showNavigation();
+}
+
 /* Local tools in the content area */
-function syncTools() {
-  const names = JSON.stringify(data.tools);
+function syncTools(listed) {
+  const names = JSON.stringify(listed);
   if ($('tabs').dataset.tools === names) return;
   $('tabs').dataset.tools = names;
   for (const id of tools.keys()) { $(`tab-${id}`).remove(); delete views[id]; }
@@ -528,9 +550,9 @@ function syncTools() {
   $('plugins-heading')?.remove();
   $('tool').replaceChildren();
   const programs = new Map();  // Two views can show one program.
-  for (const { id, name, icon = 'box', program, inbox, of, own, plugin } of data.tools) {
+  for (const { id, name, icon = 'box', program, inbox, of, own, plugin } of listed) {
     const pane = el('div', { class: 'tool-pane', hidden: '' });
-    const main = data.tools.find(tool => tool.id === program);
+    const main = listed.find(tool => tool.id === program);
     if (!programs.has(program)) programs.set(program, { id: program, name: main.name, plugin: main.plugin });
     tools.set(id, { name, icon, pane, of, own, inbox, plugin, program: programs.get(program) });
     $('tool').append(pane);
@@ -560,7 +582,8 @@ function toolStatus(id) {
 }
 async function syncTool(id) {
   const { program } = tools.get(id);
-  if (program.starting) return;
+  // A remembered tool can be opened before it is known which project it belongs to.
+  if (program.starting || !current) return;
   try {
     program.status = await lookAt(program.id);
   } catch (error) { return showNotice(error.message, true); }
@@ -1865,7 +1888,7 @@ function relabel() {
   drawVersion();
   document.querySelector('link[rel=manifest]').href = `/manifest.webmanifest?lang=${language}`;
   $('connection').lastElementChild.textContent = connection();
-  $('project-name').textContent = data?.project || current?.name || t('project');
+  $('project-name').textContent = data?.project || current?.name || (current === null ? t('project') : nav?.name || '');
   $('view-title').textContent = say(views[state.tab].title);
   for (const [id, view] of Object.entries(views)) nameTab(id, view);
   if ($('project-menu').hasChildNodes()) drawProjects();
@@ -1946,7 +1969,7 @@ function drawAppSettings() {
   $('app-settings').replaceChildren(...[...pluginPrograms().map(program => pluginNotices(program, 'hub-notices')), install, setup.this_pc ? button([icon('phone'), t('phone_use')], 'phone-setup') : quiet(t('settings_on_the_pc'))].filter(Boolean));
 }
 $('settings-menu').addEventListener('beforetoggle', event => {
-  if (event.newState !== 'open') return;
+  if (event.newState !== 'open' || !current) return;
   // Only the state: a plugin's own page loads when its tab is opened.
   for (const program of pluginPrograms().filter(program => !program.starting)) {
     lookAt(program.id).then(status => { program.status = status; drawAppSettings(); }, () => { /* Its tab says what is wrong. */ });
@@ -2005,8 +2028,12 @@ $('project-button').append(icon('chevron'));
 for (const [id, view] of Object.entries(views)) addTab(id, view);
 $('tab-taste').hidden = true;
 setInspector(state.open);
+// The navigation of the last visit is complete at once. On a first visit it waits for the project.
+const remembered = memory.get(`nav:${wantedProject()}`);
+if (remembered) setNavigation(JSON.parse(remembered));
 relabel();
 selectTab(arrival.tab);
+document.body.removeAttribute('data-starting');
 navigator.serviceWorker?.register('/sw.js').catch(() => { /* It only explains a missing connection. */ });
 resume();
 start();

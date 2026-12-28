@@ -19,7 +19,7 @@
   <script src="/setup.js" type="module"></script>
   <script src="/app.js" type="module" blocking="render"></script>
 </head>
-<body>
+<body data-starting>
   <header class="chrome">
     <div class="chrome-main">
       <span class="chrome-pill brand"><img src="/favicon.svg" alt="" width="18" height="18"><span id="app-name"></span></span>
@@ -46,7 +46,7 @@
     <div id="toolbar" class="chrome-sub" role="toolbar" data-msg-aria-label="search_and_filters"></div>
   </header>
   <div class="workspace" id="workspace">
-    <div class="library">
+    <div class="library" data-pending>
       <div id="tabs" class="views" role="tablist" data-msg-aria-label="views" aria-orientation="vertical"></div>
       <div id="app-version" class="app-version"></div>
       <button type="button" id="more-button" class="touch-only" popovertarget="more" data-icon="more"><span class="label" data-msg="more"></span></button>

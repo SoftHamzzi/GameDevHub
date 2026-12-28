@@ -20,8 +20,6 @@
 
 ### The dashboard
 
-Not released on its own: it comes with 1.3.0.
-
 The pages show less at once: a picture or shape first, a number second, a sentence last. Everything else opens with one press.
 
 - **Today** replaces the overview. It shows what waits for you as cards, three counts (questions in your documents, things to play or look at, work under way) and the way to release with the current stretch marked.
